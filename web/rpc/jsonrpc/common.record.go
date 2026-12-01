@@ -6,6 +6,7 @@ import (
 	"sort"
 	"time"
 
+	"github.com/lyhbdw/komari-lite/database/clients"
 	"github.com/lyhbdw/komari-lite/database/models"
 	recordsdb "github.com/lyhbdw/komari-lite/database/records"
 	"github.com/lyhbdw/komari-lite/database/tasks"
@@ -76,7 +77,19 @@ func getRecords(ctx context.Context, req *rpc.JsonRpcRequest) (any, *rpc.JsonRpc
 	isAdmin := isLoginFromCtx(ctx)
 	var hidden map[string]bool
 	if !isAdmin {
-		hidden = hiddenClientUUIDMap()
+		clientInfo, err := clients.GetAllClientBasicInfoWithContext(ctx)
+		if err != nil {
+			if ctxErr := historyContextError(ctx); ctxErr != nil {
+				return nil, ctxErr
+			}
+			return nil, rpc.MakeError(rpc.InternalError, "Failed to retrieve client information", err.Error())
+		}
+		hidden = make(map[string]bool)
+		for _, client := range clientInfo {
+			if client.Hidden {
+				hidden[client.UUID] = true
+			}
+		}
 		if params.UUID != "" && hidden[params.UUID] {
 			return nil, rpc.MakeError(rpc.InvalidParams, "UUID not found", params.UUID)
 		}
@@ -91,8 +104,11 @@ func getRecords(ctx context.Context, req *rpc.JsonRpcRequest) (any, *rpc.JsonRpc
 	switch params.Type {
 	case "load":
 		// fetch load records
-		recs, err := getLoadRecordsCombined(params.UUID, startTime, endTime)
+		recs, err := getLoadRecordsCombined(ctx, params.UUID, startTime, endTime)
 		if err != nil {
+			if ctxErr := historyContextError(ctx); ctxErr != nil {
+				return nil, ctxErr
+			}
 			return nil, rpc.MakeError(rpc.InternalError, "Failed to fetch records", err.Error())
 		}
 		// hidden filter on non-admin
@@ -141,8 +157,11 @@ func getRecords(ctx context.Context, req *rpc.JsonRpcRequest) (any, *rpc.JsonRpc
 		if taskId == 0 {
 			taskId = -1
 		}
-		recs, err := tasks.GetPingRecords(params.UUID, taskId, startTime, endTime)
+		recs, err := tasks.GetPingRecordsWithContext(ctx, params.UUID, taskId, startTime, endTime)
 		if err != nil {
+			if ctxErr := historyContextError(ctx); ctxErr != nil {
+				return nil, ctxErr
+			}
 			return nil, rpc.MakeError(rpc.InternalError, "Failed to fetch ping records", err.Error())
 		}
 		// hidden filter
@@ -231,8 +250,11 @@ func getRecords(ctx context.Context, req *rpc.JsonRpcRequest) (any, *rpc.JsonRpc
 		}
 
 		// tasks summary (always included for ping type; do not expose target field)
-		pingTasks, err := tasks.GetAllPingTasks()
+		pingTasks, err := tasks.GetAllPingTasksWithContext(ctx)
 		if err != nil {
+			if ctxErr := historyContextError(ctx); ctxErr != nil {
+				return nil, ctxErr
+			}
 			return nil, rpc.MakeError(rpc.InternalError, "Failed to fetch ping tasks", err.Error())
 		}
 		toList := make([]map[string]any, 0, len(pingTasks))
@@ -387,13 +409,13 @@ func getRecords(ctx context.Context, req *rpc.JsonRpcRequest) (any, *rpc.JsonRpc
 
 // getLoadRecordsCombined fetches records for a client or all clients within a time range,
 // combining recent short-term table and long-term table with 15-min grouping for recent part.
-func getLoadRecordsCombined(uuid string, start, end time.Time) ([]models.Record, error) {
+func getLoadRecordsCombined(ctx context.Context, uuid string, start, end time.Time) ([]models.Record, error) {
 	// prefer the existing function when uuid provided
 	if uuid != "" {
-		return recordsdb.GetRecordsByClientAndTime(uuid, start, end)
+		return recordsdb.GetRecordsByClientAndTimeWithContext(ctx, uuid, start, end)
 	}
 	// 所有客户端：统一通过 records 包查询，启用 metric store 时自动走 metric store
-	return recordsdb.GetRecordsByTime(start, end)
+	return recordsdb.GetRecordsByTimeWithContext(ctx, start, end)
 }
 
 // ---------- downsampling helpers ----------

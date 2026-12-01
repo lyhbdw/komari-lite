@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { Icon } from '@iconify/vue'
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onMounted, ref, useId, watch } from 'vue'
+import { Button } from '@/components/ui/button'
 import { useAppStore } from '@/stores/app'
 
 const appStore = useAppStore()
@@ -48,6 +49,24 @@ const countryCode = ref('')
 const visitTime = ref(formatVisitTime(new Date()))
 const flagVisible = ref(true)
 const expand = ref(false)
+const hidden = ref(false)
+const visitorContentId = useId()
+const toggleButton = ref<InstanceType<typeof Button> | null>(null)
+const restoreButton = ref<InstanceType<typeof Button> | null>(null)
+// Local Iconify data keeps these controls from requesting additional icons.
+const chevronIcon = { width: 24, height: 24, body: '<path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="m6 9 6 6 6-6"/>' }
+const closeIcon = { width: 24, height: 24, body: '<path fill="none" stroke="currentColor" stroke-linecap="round" stroke-width="2" d="m6 6 12 12M6 18 18 6"/>' }
+
+function hideVisitorInfo(): void {
+  expand.value = false
+  hidden.value = true
+  void nextTick(() => restoreButton.value?.$el?.focus())
+}
+
+function restoreVisitorInfo(): void {
+  hidden.value = false
+  void nextTick(() => toggleButton.value?.$el?.focus())
+}
 
 const subtitle = computed(() => loading.value ? '检测中' : location.value || '网络访客')
 const flagSrc = computed(() => countryCode.value ? `/assets/flags/${countryCode.value}.svg` : '')
@@ -424,15 +443,16 @@ onMounted(() => {
 <template>
   <div class="pointer-events-none fixed inset-x-0 bottom-2.5 z-30 flex justify-center">
     <div
-      class="pointer-events-auto cursor-default p-1.5 px-3 border border-border/80 shadow-md transition-[border-radius,transform,background-color,box-shadow] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] bg-card/95 backdrop-blur-md"
+      v-if="!hidden"
+      class="pointer-events-auto flex items-start gap-2 cursor-default p-1.5 px-3 border border-border/80 shadow-md transition-[border-radius,transform,background-color,box-shadow] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] bg-card/95 backdrop-blur-md"
       :class="[
         expand
-          ? 'rounded-lg -translate-y-1 bg-card shadow-lg'
+          ? 'rounded-lg max-w-[26rem] -translate-y-1 bg-card shadow-lg'
           : 'rounded-xl',
       ]"
-      @click="expand = !expand"
     >
       <TransitionGroup
+        :id="visitorContentId"
         tag="div"
         name="visitor-pill"
         class="transition-all duration-300 ease-[cubic-bezier(0.22,1,0.36,1)]"
@@ -458,13 +478,41 @@ onMounted(() => {
             :class="[expand || !index ? 'block opacity-100 translate-y-0' : 'hidden md:block md:opacity-100', !expand && index ? 'md:translate-y-0' : '']"
           >
             <div v-if="loading" class="h-2 w-15 animate-pulse rounded-full bg-muted/70" />
-            <p v-else class="max-w-30 truncate text-xs font-medium text-muted-foreground sm:max-w-50">
+            <p
+              v-else class="max-w-30 text-xs font-medium text-muted-foreground sm:max-w-50"
+              :class="expand && item.icon === 'tabler:brand-socket-io' ? 'whitespace-normal break-all' : 'truncate'"
+            >
               {{ item.value }}
             </p>
           </div>
         </div>
       </TransitionGroup>
+      <div class="-my-1 flex shrink-0 items-center gap-1">
+        <Button
+          ref="toggleButton" type="button" variant="ghost" size="icon-xs"
+          :aria-label="expand ? '收起访客信息' : '展开访客信息'"
+          :title="expand ? '收起访客信息' : '展开访客信息'"
+          :aria-expanded="expand" :aria-controls="visitorContentId"
+          @click.stop="expand = !expand"
+        >
+          <Icon :icon="chevronIcon" aria-hidden="true" data-icon="inline-start" :class="{ 'rotate-180': expand }" />
+        </Button>
+        <Button
+          type="button" variant="ghost" size="icon-xs"
+          aria-label="隐藏访客信息" title="隐藏访客信息"
+          @click.stop="hideVisitorInfo"
+        >
+          <Icon :icon="closeIcon" aria-hidden="true" data-icon="inline-start" />
+        </Button>
+      </div>
     </div>
+    <Button
+      v-else ref="restoreButton" type="button" variant="outline" size="xs"
+      class="pointer-events-auto" aria-label="显示访客信息"
+      @click.stop="restoreVisitorInfo"
+    >
+      显示访客信息
+    </Button>
   </div>
 </template>
 

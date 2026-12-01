@@ -11,39 +11,67 @@ import (
 	messageevent "github.com/lyhbdw/komari-lite/database/models/messageEvent"
 	"github.com/lyhbdw/komari-lite/internal/config"
 	logger "github.com/lyhbdw/komari-lite/utils/log"
-	"github.com/lyhbdw/komari-lite/utils/messageSender"
 	agent_runtime "github.com/lyhbdw/komari-lite/web/agent"
 )
 
 // 阈值告警配置键（存入 config 表，管理后台可改）
 const (
-	AlertEnabledKey  = "alert_enabled"    // 总开关，默认 false
-	AlertCpuKey      = "alert_cpu"        // CPU 使用率阈值（%），0 表示禁用，默认 90
-	AlertMemoryKey   = "alert_memory"     // 内存使用率阈值（%），0 表示禁用，默认 90
-	AlertDiskKey     = "alert_disk"      // 磁盘使用率阈值（%），0 表示禁用，默认 90
-	AlertCooldownKey = "alert_cooldown"  // 同一客户端同一指标冷却（分钟），默认 30
+	AlertEnabledKey  = "alert_enabled"  // 总开关，默认 false
+	AlertCpuKey      = "alert_cpu"      // CPU 使用率阈值（%），0 表示禁用，默认 90
+	AlertMemoryKey   = "alert_memory"   // 内存使用率阈值（%），0 表示禁用，默认 90
+	AlertDiskKey     = "alert_disk"     // 磁盘使用率阈值（%），0 表示禁用，默认 90
+	AlertCooldownKey = "alert_cooldown" // 同一客户端同一指标冷却（分钟），默认 30
 )
 
 const alertCooldownDefaultMinutes = 30
 
 // alertCache 记录每个客户端每项指标最近一次告警时间，用于冷却去重。
 type alertStateMap struct {
-	mu sync.Map // key: "alert:"+clientID+":"+metric -> time.Time
+	mu       sync.Mutex
+	last     map[string]time.Time
+	inFlight map[string]struct{}
 }
 
-func (m *alertStateMap) canNotify(clientID, metric string, cooldown time.Duration) bool {
+func (m *alertStateMap) claim(clientID, metric string, cooldown time.Duration) bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.last == nil {
+		m.last = make(map[string]time.Time)
+		m.inFlight = make(map[string]struct{})
+	}
 	key := "alert:" + clientID + ":" + metric
+	if _, loaded := m.inFlight[key]; loaded {
+		return false
+	}
 	now := time.Now()
-	val, loaded := m.mu.LoadOrStore(key, now)
+	last, loaded := m.last[key]
 	if !loaded {
+		m.inFlight[key] = struct{}{}
 		return true
 	}
-	last, _ := val.(time.Time)
 	if now.Sub(last) < cooldown {
 		return false
 	}
-	m.mu.Store(key, now)
+	m.inFlight[key] = struct{}{}
 	return true
+}
+
+func (m *alertStateMap) commit(clientID, metric string) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.last == nil {
+		m.last = make(map[string]time.Time)
+		m.inFlight = make(map[string]struct{})
+	}
+	key := "alert:" + clientID + ":" + metric
+	delete(m.inFlight, key)
+	m.last[key] = time.Now()
+}
+
+func (m *alertStateMap) release(clientID, metric string) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	delete(m.inFlight, "alert:"+clientID+":"+metric)
 }
 
 var alertCache = alertStateMap{}
@@ -116,7 +144,7 @@ func CheckAlert() {
 		// 过滤冷却期内的指标
 		var fired []breach
 		for _, b := range breaches {
-			if alertCache.canNotify(c.UUID, b.metric, cooldown) {
+			if alertCache.claim(c.UUID, b.metric, cooldown) {
 				fired = append(fired, b)
 			}
 		}
@@ -129,12 +157,31 @@ func CheckAlert() {
 			parts = append(parts, fmt.Sprintf("%s %.1f%%", b.metric, b.pct))
 		}
 
-		_ = messageSender.SendNotification(models.EventMessage{
-			Event:   messageevent.Alert,
-			Clients: []models.Client{c},
-			Time:    time.Now().UTC(),
-			Emoji:   "🚨",
-			Message: fmt.Sprintf("• %s: %s exceeded threshold", c.Name, strings.Join(parts, ", ")),
-		})
+		func() {
+			delivered := false
+			defer func() {
+				if !delivered {
+					for _, b := range fired {
+						alertCache.release(c.UUID, b.metric)
+					}
+				}
+			}()
+			var sendErr error
+			delivered, sendErr = sendNotification(models.EventMessage{
+				Event:   messageevent.Alert,
+				Clients: []models.Client{c},
+				Time:    time.Now().UTC(),
+				Emoji:   "🚨",
+				Message: fmt.Sprintf("• %s: %s exceeded threshold", c.Name, strings.Join(parts, ", ")),
+			})
+			if delivered {
+				for _, b := range fired {
+					alertCache.commit(c.UUID, b.metric)
+				}
+			}
+			if sendErr != nil {
+				logger.Error("notifier", "failed to send resource alert", "client", c.UUID, "error", sendErr)
+			}
+		}()
 	}
 }

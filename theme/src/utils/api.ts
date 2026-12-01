@@ -109,8 +109,6 @@ class KomariApi {
         signal: controller.signal,
       })
 
-      clearTimeout(timeoutId)
-
       const result: ApiResponse<T> = await response.json()
 
       if (result.status === 'error') {
@@ -120,10 +118,12 @@ class KomariApi {
       return result.data
     }
     catch (error) {
-      clearTimeout(timeoutId)
       if (error instanceof ApiError)
         throw error
       throw new ApiError(`Network error: ${error instanceof Error ? error.message : String(error)}`, 'error')
+    }
+    finally {
+      clearTimeout(timeoutId)
     }
   }
 
@@ -143,8 +143,6 @@ class KomariApi {
         signal: controller.signal,
       })
 
-      clearTimeout(timeoutId)
-
       if (!response.ok) {
         throw new ApiError(`HTTP error: ${response.status}`, 'error', response.status)
       }
@@ -152,10 +150,12 @@ class KomariApi {
       return await response.json()
     }
     catch (error) {
-      clearTimeout(timeoutId)
       if (error instanceof ApiError)
         throw error
       throw new ApiError(`Network error: ${error instanceof Error ? error.message : String(error)}`, 'error')
+    }
+    finally {
+      clearTimeout(timeoutId)
     }
   }
 

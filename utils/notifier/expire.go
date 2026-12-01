@@ -10,29 +10,61 @@ import (
 	messageevent "github.com/lyhbdw/komari-lite/database/models/messageEvent"
 	"github.com/lyhbdw/komari-lite/internal/config"
 	logger "github.com/lyhbdw/komari-lite/utils/log"
-	"github.com/lyhbdw/komari-lite/utils/messageSender"
 )
 
 type expireStateMap struct {
-	mu sync.Map
+	mu       sync.Mutex
+	last     map[string]int
+	inFlight map[string]bool // true 表示在途期间续费清除了旧档位，完成时不得提交
 }
 
-func (m *expireStateMap) markNotified(clientID string, daysLeft int) bool {
-	key := "expire:" + clientID
-	val, loaded := m.mu.LoadOrStore(key, daysLeft)
-	if !loaded {
-		return true
+func (m *expireStateMap) claim(clientID string, daysLeft int) bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.last == nil {
+		m.last = make(map[string]int)
+		m.inFlight = make(map[string]bool)
 	}
-	last, _ := val.(int)
-	if last == daysLeft {
+	key := "expire:" + clientID
+	if _, loaded := m.inFlight[key]; loaded {
 		return false
 	}
-	m.mu.Store(key, daysLeft)
+	if last, loaded := m.last[key]; loaded && last == daysLeft {
+		return false
+	}
+	m.inFlight[key] = false
 	return true
 }
 
+func (m *expireStateMap) commit(clientID string, daysLeft int) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.last == nil {
+		m.last = make(map[string]int)
+		m.inFlight = make(map[string]bool)
+	}
+	key := "expire:" + clientID
+	invalidated := m.inFlight[key]
+	delete(m.inFlight, key)
+	if !invalidated {
+		m.last[key] = daysLeft
+	}
+}
+
+func (m *expireStateMap) release(clientID string) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	delete(m.inFlight, "expire:"+clientID)
+}
+
 func (m *expireStateMap) take(clientID string) {
-	m.mu.Delete("expire:" + clientID)
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	key := "expire:" + clientID
+	delete(m.last, key)
+	if _, loaded := m.inFlight[key]; loaded {
+		m.inFlight[key] = true
+	}
 }
 
 var expireCache = expireStateMap{}
@@ -90,16 +122,30 @@ func CheckExpire() {
 		}
 
 		// 同一档位（同一天）只提醒一次
-		if !expireCache.markNotified(c.UUID, daysLeft) {
+		if !expireCache.claim(c.UUID, daysLeft) {
 			continue
 		}
 
-		_ = messageSender.SendNotification(models.EventMessage{
-			Event:   messageevent.Expire,
-			Clients: []models.Client{c},
-			Time:    time.Now().UTC(),
-			Emoji:   emoji,
-			Message: fmt.Sprintf("• %s: %s (expires %s)", c.Name, msg, expireTime.Format("2006-01-02")),
-		})
+		func() {
+			delivered := false
+			defer func() {
+				if !delivered {
+					expireCache.release(c.UUID)
+				}
+			}()
+			var sendErr error
+			delivered, sendErr = sendNotification(models.EventMessage{
+				Event:   messageevent.Expire,
+				Clients: []models.Client{c},
+				Time:    time.Now().UTC(),
+				Emoji:   emoji,
+				Message: fmt.Sprintf("• %s: %s (expires %s)", c.Name, msg, expireTime.Format("2006-01-02")),
+			})
+			if delivered {
+				expireCache.commit(c.UUID, daysLeft)
+			} else if sendErr != nil {
+				logger.Error("notifier", "failed to send expiry notification", "client", c.UUID, "error", sendErr)
+			}
+		}()
 	}
 }

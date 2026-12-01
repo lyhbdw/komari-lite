@@ -2,6 +2,7 @@
 import type { NodeData } from '@/stores/nodes'
 import { Icon } from '@iconify/vue'
 import { computed } from 'vue'
+import { RouterLink } from 'vue-router'
 import NodePingSummary from '@/components/NodePingSummary.vue'
 import { Badge } from '@/components/ui/badge'
 import { CardX } from '@/components/ui/card-x'
@@ -249,9 +250,14 @@ function openPingDialog() {
               ]"
             />
           </div>
-          <div class="text-sm font-semibold tracking-tight text-foreground flex-1 min-w-0 truncate leading-snug" :title="props.node.name">
+          <RouterLink
+            :to="{ name: 'instance-detail', params: { id: props.node.uuid } }"
+            class="text-sm font-semibold tracking-tight text-foreground flex-1 min-w-0 truncate leading-snug focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+            :title="props.node.name"
+            @click.stop
+          >
             {{ props.node.name }}
-          </div>
+          </RouterLink>
           <div v-if="customTags.length > 0" class="flex shrink-0 gap-1 items-center">
             <Badge
               v-for="(tag, index) in customTags" :key="index" variant="outline"

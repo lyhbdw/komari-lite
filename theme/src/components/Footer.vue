@@ -25,7 +25,10 @@ const formattedServerVersion = computed(() => serverVersion.value?.version ?? nu
 
 <template>
   <VisitorInfoCard v-if="appStore.visitorInfoCardEnabled" />
-  <footer class="w-full sm:flex-row sm:gap-4 max-w-[1280px] mx-auto p-4 border-t border-border/40 mt-6">
+  <footer
+    class="w-full sm:flex-row sm:gap-4 max-w-[1280px] mx-auto p-4 border-t border-border/40 mt-6"
+    :class="{ 'pb-32 md:pb-20 md:mt-0': appStore.visitorInfoCardEnabled }"
+  >
     <div class="flex flex-row items-center justify-end text-xs text-muted-foreground font-medium">
       <div class="flex gap-1 items-center">
         Powered by

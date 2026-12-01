@@ -149,8 +149,9 @@ func resolveDatabaseFile() string {
 // backupOnVersionUpgrade 在检测到版本升级时，把当前 ./data 的一致性快照
 // 打包到 ./data/backup/upgrade-{time}.zip，便于升级（含 metrics 迁移）异常时回滚。
 //
-// 版本标识存放于配置库（configs 表，键 system_version），因此本函数必须在
-// config.SetDb 之后、一次性 metrics 迁移（InitStores）之前调用。
+// 版本标识存放于配置库（configs 表，键 system_version）。旧库必须在
+// config.SetDb 和启动迁移前备份；返回 true 时为全新安装，调用方需在
+// config.SetDb 建表成功后补写 marker。
 //
 // 触发规则：
 //   - versionID 为空：跳过（未注入版本，如部分测试场景）。
@@ -160,7 +161,7 @@ func resolveDatabaseFile() string {
 //   - 配置中版本与当前一致：无需备份。
 //
 // 备份失败不阻止启动，但打印明确错误；备份成功（或无需备份）后写入/更新版本。
-func backupOnVersionUpgrade() {
+func backupOnVersionUpgrade() (needsFreshMarker bool) {
 	if versionID == "" {
 		return
 	}
@@ -174,10 +175,9 @@ func backupOnVersionUpgrade() {
 		return
 	}
 
-	// 全新安装：配置中无版本且启动前无数据库文件，直接写版本不备份。
+	// 全新安装：不备份，待 configs 建表成功后再写版本。
 	if !versionRecorded && !dbFileExistedAtStartup {
-		writeVersionMarker()
-		return
+		return true
 	}
 
 	// 备份目录从实际 DB 路径推算（与 createUpgradeBackup 的 dataDir 一致），
@@ -205,6 +205,7 @@ func backupOnVersionUpgrade() {
 	pruneStaleStagingDirs(dataDir)
 
 	writeVersionMarker()
+	return false
 }
 
 // maxUpgradeBackups 是升级备份的保留份数。每次版本升级都会产生一个
@@ -594,13 +595,16 @@ func doInitialize() error {
 	}
 	// 版本升级备份必须在启动迁移前执行：升级迁移会改写配置表，
 	// 若先迁移再备份，备份里已是改写后的数据，无法用于回滚。
-	backupOnVersionUpgrade()
+	needsFreshMarker := backupOnVersionUpgrade()
 	if err := appconfig.SetDb(instance); err != nil {
 		if sqlDB, dbErr := instance.DB(); dbErr == nil {
 			_ = sqlDB.Close()
 		}
 		instance = nil
 		return fmt.Errorf("failed to initialize config store: %w", err)
+	}
+	if needsFreshMarker {
+		writeVersionMarker()
 	}
 
 	if err := migrations.Run(context.Background(), migrations.Context{DB: instance}); err != nil {

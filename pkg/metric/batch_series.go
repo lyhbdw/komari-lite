@@ -140,6 +140,10 @@ func (s *Store) seriesBatchAt(ctx context.Context, query BatchSeriesQuery, now t
 		group.fields |= rollupFieldsForAggregations(spec.Aggregations)
 	}
 
+	// Dictionary enumeration must share the persisted/hot view: a first flush
+	// can create a series and remove its hot bucket in the same transition.
+	s.rollupViewMu.RLock()
+	defer s.rollupViewMu.RUnlock()
 	seriesByID, seriesByIdentity, err := s.loadSeriesDictionary(ctx, seriesDictionaryPlan{
 		MetricNames: metricNames,
 		EntityIDs:   query.EntityIDs,
@@ -160,8 +164,6 @@ func (s *Store) seriesBatchAt(ctx context.Context, query BatchSeriesQuery, now t
 		return !orderedGroups[i].key.needDigest && orderedGroups[j].key.needDigest
 	})
 
-	s.rollupViewMu.RLock()
-	defer s.rollupViewMu.RUnlock()
 	for _, group := range orderedGroups {
 		if err := s.scanPersistedRollupGroup(ctx, query, group, seriesByID, accumulators); err != nil {
 			return BatchSeriesResult{}, err

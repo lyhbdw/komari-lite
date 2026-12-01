@@ -1,0 +1,121 @@
+name: CI Gate
+
+on:
+  pull_request:
+    branches:
+      - main
+      - dev
+  push:
+    branches:
+      - main
+      - dev
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  contracts:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Install contract and operations test dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y python3-yaml sqlite3 zstd
+
+      - name: Check workflow contracts
+        run: bash scripts/check-ci-contract.sh
+
+      - name: Test install, backup and restore safety
+        run: python3 -m unittest scripts.tests.test_operations -v
+
+  frontend:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Typecheck, build and pack both frontends
+        uses: ./.github/actions/build-frontend
+        with:
+          artifact-name: ci-frontend
+
+      - name: Test visitor theme
+        working-directory: theme
+        run: npm test
+
+      - name: Test admin frontend
+        working-directory: frontend
+        run: npm test
+
+  root-go:
+    needs: frontend
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      CGO_ENABLED: "1"
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+
+      - name: Restore the actual embedded frontends
+        uses: ./.github/actions/restore-frontend
+        with:
+          artifact-name: ci-frontend
+
+      - name: Test server with production SQLite build tags
+        run: go test -tags nomsgpack,sqlite_omit_load_extension ./ ./cmd/... ./database/... ./internal/... ./pkg/... ./utils/... ./web/... ./protocol/...
+
+      - name: Build server with production SQLite build tags
+        run: go build -tags nomsgpack,sqlite_omit_load_extension -trimpath -ldflags="-s -w" -o "$RUNNER_TEMP/komari" .
+
+      - name: Install pinned vulnerability scanner
+        run: go install golang.org/x/vuln/cmd/govulncheck@v1.10.0
+
+      - name: Reject reachable server vulnerabilities
+        run: govulncheck -tags nomsgpack,sqlite_omit_load_extension ./...
+
+  agent-go:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: agent
+    env:
+      CGO_ENABLED: "0"
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache-dependency-path: agent/go.sum
+
+      - name: Test pure-Go agent
+        run: go test ./...
+
+      - name: Build pure-Go agent
+        run: go build -trimpath -ldflags="-s -w" -o "$RUNNER_TEMP/komari-agent" .
+
+      - name: Check agent for data races
+        env:
+          CGO_ENABLED: "1"
+        run: go test -race ./...
+
+      - name: Install pinned vulnerability scanner
+        run: go install golang.org/x/vuln/cmd/govulncheck@v1.10.0
+
+      - name: Reject reachable agent vulnerabilities
+        run: govulncheck ./...

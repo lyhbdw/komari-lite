@@ -308,9 +308,6 @@ class RpcClient {
         signal: controller.signal,
       })
 
-      clearTimeout(timeoutId)
-      signal?.removeEventListener('abort', onAbort)
-
       if (!response.ok) {
         throw new RpcError(response.status, `HTTP error: ${response.status}`)
       }
@@ -319,14 +316,16 @@ class RpcClient {
       return this.handleResponse(data)
     }
     catch (error) {
-      clearTimeout(timeoutId)
-      signal?.removeEventListener('abort', onAbort)
       if (signal?.aborted) {
         throw new DOMException('Request cancelled', 'AbortError')
       }
       if (error instanceof RpcError)
         throw error
       throw new RpcError(-32000, `Network error: ${error instanceof Error ? error.message : String(error)}`)
+    }
+    finally {
+      clearTimeout(timeoutId)
+      signal?.removeEventListener('abort', onAbort)
     }
   }
 

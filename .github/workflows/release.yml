@@ -5,14 +5,16 @@ on:
     types: [published]
 
 permissions:
-  contents: write
-  packages: write
+  contents: read
 
 env:
   REGISTRY: ghcr.io
   IMAGE_NAME: ${{ github.repository }}
 
 jobs:
+  ci-gate:
+    uses: ./.github/workflows/ci-gate.yml
+
   build-frontend:
     runs-on: ubuntu-latest
 
@@ -26,8 +28,10 @@ jobs:
           artifact-name: komari-frontend
 
   build-and-attach-binaries:
-    needs: build-frontend
+    needs: [ci-gate, build-frontend]
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
 
     strategy:
       matrix:
@@ -53,7 +57,7 @@ jobs:
       - name: Set up Go
         uses: actions/setup-go@v5
         with:
-          go-version: "1.25"
+          go-version-file: go.mod
 
       - name: Install Zig cross-compiler toolchain
         uses: ./.github/actions/setup-zig
@@ -72,7 +76,7 @@ jobs:
           fi
           VERSION="${{ github.event.release.tag_name }}"
           VERSION_HASH="${{ github.sha }}" # Use commit SHA for hash
-          go build -tags nomsgpack -trimpath -ldflags="-s -w -X github.com/lyhbdw/komari-lite/utils.CurrentVersion=${VERSION} -X github.com/lyhbdw/komari-lite/utils.VersionHash=${VERSION_HASH}" -o $BINARY_NAME
+          go build -tags nomsgpack,sqlite_omit_load_extension -trimpath -ldflags="-s -w -X github.com/lyhbdw/komari-lite/utils.CurrentVersion=${VERSION} -X github.com/lyhbdw/komari-lite/utils.VersionHash=${VERSION_HASH}" -o $BINARY_NAME
           sha256sum "$BINARY_NAME" > "$BINARY_NAME.sha256"
 
       - name: Upload binary as artifact
@@ -90,7 +94,7 @@ jobs:
         shell: bash
 
   build-and-push-docker:
-    needs: build-and-attach-binaries
+    needs: [ci-gate, build-and-attach-binaries]
     runs-on: ubuntu-latest
     permissions:
       contents: read

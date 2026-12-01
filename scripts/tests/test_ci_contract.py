@@ -5,6 +5,7 @@ PyYAML is used when available. A small standard-library parser covers the
 workflow keys asserted here so a missing optional dependency cannot turn into
 a false contract failure. The tests never contact GitHub or execute Actions.
 """
+from fnmatch import fnmatchcase
 from pathlib import Path
 import re
 import unittest
@@ -49,6 +50,12 @@ def _fallback_parse(text):
         if needs:
             raw = needs.group(1).strip()
             value["needs"] = set(_scalar_list(raw)) if raw.startswith("[") else {raw}
+        uses = re.search(r"^    uses:\s*(.+)$", block_text, re.MULTILINE)
+        if uses:
+            value["uses"] = uses.group(1).strip()
+        axes = re.findall(r"^        (goos|goarch):\s*\[([^\]]+)\]", block_text, re.MULTILINE)
+        if axes:
+            value["strategy"] = {"matrix": {key: _scalar_list(raw) for key, raw in axes}}
         step = None
         for line in block:
             if re.match(r"^      - name:", line):
@@ -57,13 +64,15 @@ def _fallback_parse(text):
             elif step is not None:
                 uses = re.match(r"^        uses:\s*(.+)$", line)
                 run = re.match(r"^        run:\s*(.+)$", line)
-                artifact = re.match(r"^          artifact-name:\s*(.+)$", line)
+                artifact = re.match(r"^          (artifact-name|artifact-ids|name|pattern|path|merge-multiple):\s*(.+)$", line)
                 if uses:
                     step["uses"] = uses.group(1).strip()
                 if run:
                     step["run"] = run.group(1).strip()
                 if artifact:
-                    step.setdefault("with", {})["artifact-name"] = artifact.group(1).strip().strip('"')
+                    raw = artifact.group(2).strip().strip('"\'')
+                    value_input = {"true": True, "false": False}.get(raw, raw)
+                    step.setdefault("with", {})[artifact.group(1)] = value_input
         jobs[name] = value
     trigger = {}
     for event in ("pull_request", "push"):
@@ -124,9 +133,39 @@ class WorkflowContractTests(unittest.TestCase):
         self.assertIn("go build -trimpath -ldflags=\"-s -w\"", text)
         self.assertIn("go test -race ./...", text)
 
+    def test_gate_scans_both_go_modules_for_reachable_vulnerabilities(self):
+        data = self.parsed("ci-gate.yml")
+        commands = {
+            "root-go": "govulncheck -tags nomsgpack,sqlite_omit_load_extension ./...",
+            "agent-go": "govulncheck ./...",
+        }
+        for job_name, command in commands.items():
+            with self.subTest(module=job_name):
+                job = data["jobs"][job_name]
+                self.assertFalse(job.get("continue-on-error", False))
+                steps = job["steps"]
+                install = next((i for i, step in enumerate(steps) if step.get("run") == "go install golang.org/x/vuln/cmd/govulncheck@v1.10.0"), None)
+                scan = next((i for i, step in enumerate(steps) if step.get("run") == command), None)
+                if install is None or scan is None:
+                    self.fail("pinned install and fail-closed source scan are required")
+                self.assertLess(install, scan)
+                for index in (install, scan):
+                    self.assertFalse(steps[index].get("continue-on-error", False))
+                    self.assertNotIn("if", steps[index], "security checks must not silently skip")
+                if job_name == "root-go":
+                    restore = next(i for i, step in enumerate(steps) if step.get("uses") == "./.github/actions/restore-frontend")
+                    self.assertLess(restore, scan)
+
     def test_gate_runs_its_own_contracts(self):
         text = self.read("ci-gate.yml")
         self.assertIn("run: bash scripts/check-ci-contract.sh", text)
+
+    def test_build_workflows_follow_the_module_security_toolchain(self):
+        for filename in ("build.yml", "development.yml", "release.yml", "snapshot.yml", "release-docker.yml", "docker-publish.yml"):
+            with self.subTest(workflow=filename):
+                text = self.read(filename)
+                self.assertIn("go-version-file: go.mod", text)
+                self.assertNotRegex(text, r"(?m)^\s+go-version:\s*[\"']?1\.25")
 
     def test_every_release_build_uses_production_sqlite_tags(self):
         for filename in ("build.yml", "development.yml", "release.yml", "snapshot.yml", "release-docker.yml", "docker-publish.yml"):
@@ -152,6 +191,41 @@ class WorkflowContractTests(unittest.TestCase):
         test = next(i for i, s in enumerate(steps) if s.get("run", "").startswith("go test"))
         self.assertLess(restore, test)
         self.assertEqual(steps[restore]["with"]["artifact-name"], "ci-frontend")
+        build = next(s for s in data["jobs"]["frontend"]["steps"] if s.get("uses") == "./.github/actions/build-frontend")
+        self.assertEqual(build["with"]["artifact-name"], steps[restore]["with"]["artifact-name"])
+
+    def test_snapshot_release_downloads_only_binary_artifacts(self):
+        data = self.parsed("snapshot.yml")
+        producer = data["jobs"]["build-and-attach-binaries"]
+        upload = next(s for s in producer["steps"] if s.get("uses") == "actions/upload-artifact@v4")
+        template = upload["with"]["name"]
+        matrix = producer["strategy"]["matrix"]
+        binary_names = {
+            template.replace("${{ matrix.goos }}", goos).replace("${{ matrix.goarch }}", goarch)
+            for goos in matrix["goos"] for goarch in matrix["goarch"]
+        }
+        self.assertTrue(binary_names)
+        self.assertEqual(upload["with"]["path"], template + "*")
+        gate = self.parsed("ci-gate.yml")
+        frontend_names = {
+            step["with"]["artifact-name"]
+            for job in (gate["jobs"]["frontend"], data["jobs"]["build-frontend"])
+            for step in job["steps"] if step.get("uses") == "./.github/actions/build-frontend"
+        }
+        downloads = [
+            step for step in data["jobs"]["publish-snapshot-release"]["steps"]
+            if step.get("uses") == "actions/download-artifact@v4"
+        ]
+        self.assertEqual(len(downloads), 1)
+        settings = downloads[0]["with"]
+        self.assertFalse(settings.get("name"), "name overrides the artifact pattern")
+        self.assertFalse(settings.get("artifact-ids"), "IDs bypass the artifact pattern")
+        # No selector means every artifact in this workflow run is downloaded.
+        pattern = settings.get("pattern", "*")
+        selected = {name for name in binary_names | frontend_names if fnmatchcase(name, pattern)}
+        self.assertEqual(selected, binary_names, "snapshot release must exclude frontend artifacts")
+        self.assertEqual(settings["path"], "artifacts")
+        self.assertIs(settings["merge-multiple"], True)
 
     def test_release_and_snapshot_publish_paths_need_gate(self):
         expectations = {
@@ -162,6 +236,8 @@ class WorkflowContractTests(unittest.TestCase):
         }
         for filename, jobs in expectations.items():
             data = self.parsed(filename)
+            with self.subTest(workflow=filename):
+                self.assertEqual(data["jobs"]["ci-gate"].get("uses"), "./.github/workflows/ci-gate.yml")
             for job in jobs:
                 with self.subTest(workflow=filename, job=job):
                     self.assertIn(job, data["jobs"])
@@ -176,8 +252,11 @@ class WorkflowContractTests(unittest.TestCase):
 
     def test_main_image_binary_version_matches_oci_label(self):
         text = self.read("docker-publish.yml")
-        self.assertIn('VERSION="${{ github.ref_name }}"', text)
+        self.assertIn('VERSION: ${{ github.ref_name }}', text)
+        self.assertIn('utils.CurrentVersion=${VERSION}', text)
         self.assertIn('OCI_VERSION=${{ github.ref_name }}', text)
+        # Ref names are untrusted input: bind through env, not shell source.
+        self.assertNotIn('VERSION="${{ github.ref_name }}"', text)
 
     def test_oci_version_is_preserved_in_image_publishers(self):
         for filename in ("release.yml", "snapshot.yml", "release-docker.yml", "docker-publish.yml"):

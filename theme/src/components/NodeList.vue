@@ -2,6 +2,7 @@
 import type { NodeData } from '@/stores/nodes'
 import { Icon } from '@iconify/vue'
 import { computed, ref } from 'vue'
+import { RouterLink } from 'vue-router'
 import NodePingListCell from '@/components/NodePingListCell.vue'
 import TrafficProgress from '@/components/TrafficProgress.vue'
 import { Badge } from '@/components/ui/badge'
@@ -99,24 +100,9 @@ const sortedNodes = computed(() => {
   })
 })
 
-const columnKeys = computed(() => columns.map(c => c.key))
-
 const gridStyle = computed(() => ({
   gridTemplateColumns: columns.map(c => c.width).join(' '),
 }))
-
-const offlineOverlayContentStyle = computed(() => {
-  const keys = columnKeys.value
-  const statusIndex = keys.indexOf('status')
-  const regionIndex = keys.indexOf('region')
-  const nameIndex = keys.indexOf('name')
-  const startColumn = nameIndex !== -1
-    ? nameIndex + 1
-    : regionIndex !== -1
-      ? regionIndex + 2
-      : statusIndex === -1 ? 1 : statusIndex + 2
-  return { gridColumn: `${startColumn} / -1` }
-})
 
 function handleClick(node: NodeData) {
   emit('click', node)
@@ -225,7 +211,14 @@ function getPossibleChinaLabel(node: NodeData): string {
                     v-if="hasRegion(node.region)" :src="getFlagSrc(node.region)"
                     :alt="getRegionDisplayName(node.region)" class="size-4 shrink-0 rounded-xs"
                   >
-                  <span class="truncate font-medium text-foreground/90" :title="node.name">{{ node.name }}</span>
+                  <RouterLink
+                    :to="{ name: 'instance-detail', params: { id: node.uuid } }"
+                    class="truncate font-medium text-foreground/90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring relative z-3 focus-visible:bg-card"
+                    :title="node.name"
+                    @click.stop
+                  >
+                    {{ node.name }}
+                  </RouterLink>
                   <template v-if="getCustomTags(node).length > 0">
                     <Badge
                       v-for="(tag, tagIndex) in getCustomTags(node)" :key="tagIndex" variant="outline"
@@ -234,6 +227,9 @@ function getPossibleChinaLabel(node: NodeData): string {
                       {{ tag }}
                     </Badge>
                   </template>
+                </div>
+                <div v-if="!node.online" class="text-xs text-muted-foreground">
+                  <span class="text-red-500">离线</span> · {{ formatOfflineTime(node) }}
                 </div>
                 <div class="flex flex-row text-[11px] text-muted-foreground font-mono">
                   <DataTooltip
@@ -400,31 +396,6 @@ function getPossibleChinaLabel(node: NodeData): string {
                 </div>
               </div>
             </template>
-          </div>
-
-          <div
-            v-if="!node.online" class="absolute inset-0 z-2 p-2 bg-background/10 rounded-lg flex items-center"
-            aria-hidden="true"
-          >
-            <div class="grid gap-2 items-center justify-center" :style="gridStyle">
-              <div class="h-full space-y-1" :style="offlineOverlayContentStyle">
-                <div class="text-sm font-semibold truncate">
-                  <span class="text-red-500">离线</span> {{ node.name }}
-                </div>
-                <div class="text-xs text-muted-foreground">
-                  {{ formatOfflineTime(node) }}
-                </div>
-                <Badge
-                  variant="outline"
-                  class="h-4.5 w-fit px-1.5 py-0 text-[10px] font-mono font-medium rounded-md"
-                  :class="node.possible_china === true
-                    ? 'border-rose-500/30 bg-rose-500/5 text-rose-600 dark:text-rose-400'
-                    : 'border-border/70 bg-muted/40 text-muted-foreground'"
-                >
-                  {{ getPossibleChinaLabel(node) }}
-                </Badge>
-              </div>
-            </div>
           </div>
         </div>
       </TransitionGroup>

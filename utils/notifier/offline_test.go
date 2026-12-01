@@ -35,7 +35,7 @@ func TestUpdateOnlineStateTracksConnectionBeforeNotificationsAreEnabled(t *testi
 func TestOnlineNotificationConsumesNotifiedOfflineState(t *testing.T) {
 	db := dbcore.OpenTestDB(t)
 	dbcore.SwapInstance(t, db)
-	if err := db.AutoMigrate(&models.Client{}, &models.OfflineNotification{}); err != nil {
+	if err := db.AutoMigrate(&models.Client{}, &models.OfflineNotification{}, &models.Log{}); err != nil {
 		t.Fatalf("migrate: %v", err)
 	}
 	if err := config.SetDb(db); err != nil {
@@ -44,6 +44,9 @@ func TestOnlineNotificationConsumesNotifiedOfflineState(t *testing.T) {
 	if err := config.Set(config.NotificationEnabledKey, true); err != nil {
 		t.Fatalf("set notification_enabled: %v", err)
 	}
+
+	// 成功消费状态必须有真实返回成功的内存提供者，而非未初始化发送器。
+	installAuditSender(t)
 
 	confVal, confErr := config.GetAs[bool](config.NotificationEnabledKey, false)
 	t.Logf("NotificationEnabledKey in test: %v, err: %v", confVal, confErr)

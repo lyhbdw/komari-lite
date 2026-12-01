@@ -18,7 +18,7 @@ import (
 )
 
 var (
-	currentProvider factory.IMessageSender
+	currentProvider *providerLease
 	mu              = sync.Mutex{}
 	once            = sync.Once{}
 	beijingLocation = func() *time.Location {
@@ -30,22 +30,72 @@ var (
 	}()
 )
 
-func CurrentProvider() factory.IMessageSender {
-	mu.Lock()
-	defer mu.Unlock()
-	return currentProvider
+// providerLease pins one initialized instance across the entire send/retry operation.
+// mu protects only publication and reference counts, never provider I/O.
+type providerLease struct {
+	sender  factory.IMessageSender
+	users   int
+	retired bool
 }
 
-// Shutdown 销毁当前消息发送 provider，释放其持有的资源。供关闭流程调用。
-func Shutdown() error {
+// CurrentProvider is a read-only snapshot, not a lease for sending.
+func CurrentProvider() factory.IMessageSender {
 	mu.Lock()
 	defer mu.Unlock()
 	if currentProvider == nil {
 		return nil
 	}
-	err := currentProvider.Destroy()
+	return currentProvider.sender
+}
+
+func acquireProvider() *providerLease {
+	mu.Lock()
+	defer mu.Unlock()
+	p := currentProvider
+	if p != nil {
+		p.users++
+	}
+	return p
+}
+
+func releaseProvider(p *providerLease) {
+	mu.Lock()
+	p.users--
+	destroy := p.retired && p.users == 0
+	mu.Unlock()
+	if destroy {
+		if err := p.sender.Destroy(); err != nil {
+			logger.Errorf("message-sender", "Failed to destroy retired provider: %v", err)
+		}
+	}
+}
+
+// replaceProvider retires the previous instance. Its last sender owns deferred
+// cleanup; an idle instance is returned for cleanup outside the publication lock.
+func replaceProvider(next factory.IMessageSender) factory.IMessageSender {
+	mu.Lock()
+	defer mu.Unlock()
+	old := currentProvider
 	currentProvider = nil
-	return err
+	if next != nil {
+		currentProvider = &providerLease{sender: next}
+	}
+	if old != nil {
+		old.retired = true
+		if old.users == 0 {
+			return old.sender
+		}
+	}
+	return nil
+}
+
+// Shutdown unpublishes immediately. In-flight sends retain their instance and
+// destroy it exactly once on completion; idle cleanup errors are returned here.
+func Shutdown() error {
+	if old := replaceProvider(nil); old != nil {
+		return old.Destroy()
+	}
+	return nil
 }
 
 func Initialize() {
@@ -90,10 +140,16 @@ func Initialize() {
 	LoadProvider(NotificationMethod, senderConfig.Addition)
 }
 
-
 // SendNotification 是通知发送的统一实现：解析事件中的客户端 UUID（外部传入可只含
 // UUID 字段）后委托 SendEvent。
 func SendNotification(event models.EventMessage) error {
+	_, err := SendNotificationWithResult(event)
+	return err
+}
+
+// SendNotificationWithResult resolves clients and reports whether this call was
+// accepted by its provider. A disabled send returns (false, nil).
+func SendNotificationWithResult(event models.EventMessage) (bool, error) {
 	if len(event.Clients) > 0 {
 		eventClients := make([]models.Client, 0, len(event.Clients))
 		for _, c := range event.Clients {
@@ -105,17 +161,27 @@ func SendNotification(event models.EventMessage) error {
 			}
 		}
 		if len(eventClients) == 0 {
-			return fmt.Errorf("none of the specified clients exist")
+			return false, fmt.Errorf("none of the specified clients exist")
 		}
 		event.Clients = eventClients
 	}
-	return SendEvent(event)
+	return SendEventWithResult(event)
 }
 
 func SendEvent(event models.EventMessage) error {
-	if CurrentProvider() == nil {
-		return fmt.Errorf("message sender provider is not initialized")
+	_, err := SendEventWithResult(event)
+	return err
+}
+
+// SendEventWithResult returns true only when this call's leased provider accepts
+// the event (or formatted text). It does not guarantee external delivery.
+func SendEventWithResult(event models.EventMessage) (bool, error) {
+	lease := acquireProvider()
+	if lease == nil {
+		return false, fmt.Errorf("message sender provider is not initialized")
 	}
+	defer releaseProvider(lease)
+	provider := lease.sender
 	if event.Time.IsZero() {
 		event.Time = time.Now().In(beijingLocation)
 	} else {
@@ -127,40 +193,26 @@ func SendEvent(event models.EventMessage) error {
 		config.NotificationTemplateKey: "{{emoji}} <b>Komari 监控告警 · {{event}}</b>\n━━━━━━━━━━━━━━━━━━\n<b>节点名称</b>：<code>{{client}}</code>\n<b>事件详情</b>：{{message}}\n<b>发生时间</b>：<code>{{time}}</code>",
 	})
 	if err != nil {
-		return err
+		return false, err
 	}
 	if !cfg[config.NotificationEnabledKey].(bool) {
-		return nil
+		return false, nil
 	}
 
-	// 检查提供者是否实现了 IEventMessageSender 接口
-	if eventSender, ok := CurrentProvider().(factory.IEventMessageSender); ok {
-		// 如果实现了,直接调用 SendEvent
-		for i := 0; i < 3; i++ {
-			err = eventSender.SendEvent(event)
-			if err == nil || err.Error() == "short response: \x00\x00\x00\x1a\x00\x00\x00" {
-				auditlog.Log("", "", "Event message sent: "+fmt.Sprint(event.Event), "info")
-				return nil
-			}
-		}
-		auditlog.Log("", "", "Failed to send event message after 3 attempts: "+err.Error()+","+fmt.Sprint(event.Event), "error")
-		return err
+	var send func() error
+	if eventSender, ok := provider.(factory.IEventMessageSender); ok {
+		send = func() error { return eventSender.SendEvent(event) }
+	} else {
+		message := parseTemplate(cfg[config.NotificationTemplateKey].(string), event)
+		send = func() error { return provider.SendTextMessage(message, fmt.Sprint(event.Event)) }
 	}
-
-	// 如果没有实现,使用模板格式化为文本消息
-	messageTemplate := cfg[config.NotificationTemplateKey].(string)
-
-	messageTemplate = parseTemplate(messageTemplate, event)
-
-	for i := 0; i < 3; i++ {
-		err = CurrentProvider().SendTextMessage(messageTemplate, fmt.Sprint(event.Event))
-		if err == nil || err.Error() == "short response: \x00\x00\x00\x1a\x00\x00\x00" { // QQ 会返回这个错误，但实际上消息是发送成功的
-			auditlog.Log("", "", "Event message sent: "+fmt.Sprint(event.Event), "info")
-			return nil
-		}
+	attempts, err := sendWithRetry(send)
+	if err == nil {
+		auditlog.Log("", "", "Event message sent: "+fmt.Sprint(event.Event), "info")
+		return true, nil
 	}
-	auditlog.Log("", "", "Failed to send event message after 3 attempts: "+err.Error()+","+fmt.Sprint(event.Event), "error")
-	return err
+	auditlog.Log("", "", fmt.Sprintf("Failed to send event message after %d attempts: %s,%v", attempts, err, event.Event), "error")
+	return false, err
 }
 
 // parseTemplate 通过反射解析 event 持有的结构体的所有字段，将模板中的 {{fieldName}}

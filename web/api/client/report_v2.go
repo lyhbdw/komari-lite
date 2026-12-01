@@ -15,7 +15,6 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/gorilla/websocket"
 	v2 "github.com/lyhbdw/komari-lite/protocol/v2"
-	"github.com/lyhbdw/komari-lite/utils/notifier"
 	agent_runtime "github.com/lyhbdw/komari-lite/web/agent"
 	"github.com/lyhbdw/komari-lite/web/api"
 	"github.com/lyhbdw/komari-lite/web/connection"
@@ -191,12 +190,13 @@ func WebSocketV2RPC(c *gin.Context) {
 		go oldConn.Close()
 	}
 	agent_runtime.SetConnectedClients(uuid, conn)
-	takeoverMu.Unlock()
 	agent_runtime.MarkV2Client(uuid)
-	go notifierOnline(uuid, conn.ID)
+	notifierOnline(uuid, conn.ID)
+	takeoverMu.Unlock()
 	defer func() {
+		takeoverMu.Lock()
+		defer takeoverMu.Unlock()
 		agent_runtime.DeleteClientConditionally(uuid, conn)
-		agent_runtime.DeleteV2EventQueue(uuid)
 		notifierOffline(uuid, conn.ID)
 	}()
 	if !pushQueuedV2Events(conn, uuid) {
@@ -209,10 +209,17 @@ func WebSocketV2RPC(c *gin.Context) {
 	// 写失败（含写超时）说明连接已不可用，直接退出读循环清理连接。
 	heartbeat := time.NewTicker(pingPeriod)
 	defer heartbeat.Stop()
+	heartbeatDone := make(chan struct{})
+	defer close(heartbeatDone)
 	go func() {
-		for range heartbeat.C {
-			if err := conn.WriteMessage(websocket.PingMessage, nil); err != nil {
+		for {
+			select {
+			case <-heartbeatDone:
 				return
+			case <-heartbeat.C:
+				if err := conn.WriteMessage(websocket.PingMessage, nil); err != nil {
+					return
+				}
 			}
 		}
 	}()
@@ -271,13 +278,18 @@ func clientUUIDFromContext(c *gin.Context) (string, bool) {
 }
 
 func notifierOnline(uuid string, connID int64) {
-	go func() {
-		defer func() { _ = recover() }()
-		notifier.OnlineNotification(uuid, connID)
-	}()
+	postPresenceMu.Lock()
+	defer postPresenceMu.Unlock()
+	onlinePresenceLocked(uuid).wsConnID = connID
 }
 
 func notifierOffline(uuid string, connID int64) {
-	defer func() { _ = recover() }()
-	notifier.OfflineNotification(uuid, connID)
+	postPresenceMu.Lock()
+	defer postPresenceMu.Unlock()
+	entry := clientPresenceStates[uuid]
+	if entry == nil || entry.wsConnID != connID {
+		return // Superseded WS handlers cannot retire the replacement session.
+	}
+	entry.wsConnID = 0
+	offlinePresenceLocked(uuid)
 }

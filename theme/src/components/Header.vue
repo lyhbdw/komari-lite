@@ -67,9 +67,9 @@ const sitename = computed(() => {
             <rect x="276" y="322" width="112" height="44" rx="12" fill="currentColor" />
           </svg>
         </div>
-        <h3 class="m-0 text-lg font-semibold">
+        <h1 class="m-0 text-lg font-semibold">
           {{ sitename }}
-        </h3>
+        </h1>
       </div>
       <div class="flex items-center gap-2">
         <!-- 主题切换下拉菜单 -->

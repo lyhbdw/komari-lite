@@ -109,10 +109,32 @@ func TestCrashRecoveryCascadeAndRepeatedReopen(t *testing.T) {
 	}
 }
 
+func TestMixedCrashFixtureKeepsHourlyParentUnsealed(t *testing.T) {
+	ctx := context.Background()
+	path := filepath.Join(t.TempDir(), "mixed-fixture.db")
+	// Exercise the hour-boundary case regardless of the real current minute.
+	base := time.Now().UTC().Truncate(time.Hour).Add(50 * time.Minute)
+	runRecoveryCrashWriter(t, path, base, "mixed")
+	s, err := Open(ctx, recoveryTestConfig(path))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.closeDBs()
+	rows, err := s.scanRollupRows(ctx, s.reader(), "crash-recovery", time.Hour)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(rows) != 0 {
+		t.Fatalf("mixed crash fixture sealed %d hourly parents; the recovery scenario requires them to remain in memory", len(rows))
+	}
+}
+
 func TestCrashRecoveryLateMinutePreservesCommittedPrefix(t *testing.T) {
 	ctx := context.Background()
 	path := filepath.Join(t.TempDir(), "late.db")
-	base := recoveryBase()
+	// Prefix replacement requires the minute to remain in the 10-minute raw
+	// window; recoveryBase can be older around the top of an hour.
+	base := time.Now().UTC().Truncate(5 * time.Minute)
 	runRecoveryCrashWriter(t, path, base, "minute")
 	s, err := Open(ctx, recoveryTestConfig(path))
 	if err != nil {
@@ -190,7 +212,9 @@ func TestCrashRecoveryWriterProcess(t *testing.T) {
 		}
 		// A later minute has committed, while its five-minute and hourly
 		// parents remain in memory beside the already committed first child.
-		writeRollupPointsAt(t, ctx, s, base.Add(22*time.Minute), Point{
+		// Keep the writer clock before the second parent's base+22m deadline
+		// and the hourly deadline at minute 12 across an hour boundary.
+		writeRollupPointsAt(t, ctx, s, base.Add(18*time.Minute), Point{
 			MetricName: "crash-recovery", EntityID: "n1", Timestamp: base.Add(5*time.Minute + 10*time.Second), Value: 40,
 		})
 	}

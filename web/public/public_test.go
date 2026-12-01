@@ -3,6 +3,7 @@ package public
 import (
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"strings"
 	"testing"
 
@@ -30,6 +31,20 @@ func TestNormalizeHTMLLanguage(t *testing.T) {
 		"reject too short": {
 			input: "z",
 		},
+		"trim and normalize": {
+			input: " en_US ",
+			want:  "en-US",
+		},
+		"reject empty": {},
+		"reject single quote injection": {
+			input: `ja-JP' onload='alert(1)`,
+		},
+		"reject script tag": {
+			input: `<script>alert(1)</script>`,
+		},
+		"reject too long": {
+			input: strings.Repeat("a", 33),
+		},
 	}
 
 	for name, tt := range tests {
@@ -52,6 +67,59 @@ func TestReplaceHTMLLanguage(t *testing.T) {
 			language: "zh-CN",
 			want:     `<html lang="zh-CN"><head></head></html>`,
 		},
+		"replace existing single quoted lang": {
+			html:     `<html lang='en'><head></head></html>`,
+			language: "ja-JP",
+			want:     `<html lang='ja-JP'><head></head></html>`,
+		},
+		"replace current zh-CN template": {
+			html:     `<html lang="zh-CN"><head></head></html>`,
+			language: "en-US",
+			want:     `<html lang="en-US"><head></head></html>`,
+		},
+		"replace single quoted zh-CN template": {
+			html:     `<html lang='zh-CN'><head></head></html>`,
+			language: "ja-JP",
+			want:     `<html lang='ja-JP'><head></head></html>`,
+		},
+		"replace legacy empty template": {
+			html:     `<html lang=""><head></head></html>`,
+			language: "en-US",
+			want:     `<html lang="en-US"><head></head></html>`,
+		},
+		"replace single quoted legacy empty template": {
+			html:     `<html lang=''><head></head></html>`,
+			language: "ja_JP",
+			want:     `<html lang='ja-JP'><head></head></html>`,
+		},
+		"empty cookie preserves zh-CN": {
+			html: `<html lang="zh-CN"><head></head></html>`,
+			want: `<html lang="zh-CN"><head></head></html>`,
+		},
+		"empty cookie preserves legacy empty lang": {
+			html: `<html lang=''><head></head></html>`,
+			want: `<html lang=''><head></head></html>`,
+		},
+		"reject injection in zh-CN template": {
+			html:     `<html lang="zh-CN"><head></head></html>`,
+			language: `en-US" onload="alert(1)`,
+			want:     `<html lang="zh-CN"><head></head></html>`,
+		},
+		"reject injection in legacy empty template": {
+			html:     `<html lang=''><head></head></html>`,
+			language: `ja-JP' onload='alert(1)`,
+			want:     `<html lang=''><head></head></html>`,
+		},
+		"preserve unrelated theme language": {
+			html:     `<html lang="de-DE"><head></head></html>`,
+			language: "en-US",
+			want:     `<html lang="de-DE"><head></head></html>`,
+		},
+		"preserve unrelated theme attributes": {
+			html:     `<html lang="zh-CN" dir="ltr"><head></head></html>`,
+			language: "en-US",
+			want:     `<html lang="zh-CN" dir="ltr"><head></head></html>`,
+		},
 		"insert missing lang": {
 			html:     `<html><head></head></html>`,
 			language: "ja_JP",
@@ -68,6 +136,60 @@ func TestReplaceHTMLLanguage(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			if got := replaceHTMLLanguage(tt.html, tt.language); got != tt.want {
 				t.Fatalf("replaceHTMLLanguage() = %q, want %q", got, tt.want)
+			}
+		})
+	}
+}
+
+func TestReplaceHTMLLanguageCookieTemplates(t *testing.T) {
+	// Read before staticTestEngine switches to an isolated temporary directory.
+	template, err := os.ReadFile("../../theme/index.html")
+	if err != nil {
+		t.Fatal(err)
+	}
+	currentHTML := string(template)
+	if !strings.Contains(currentHTML, `<html lang="zh-CN">`) {
+		t.Fatal("current theme no longer contains the expected zh-CN opening tag")
+	}
+
+	engine, _ := staticTestEngine(t)
+	for _, template := range []struct {
+		name, html, defaultLanguage string
+	}{
+		{"current zh-CN", currentHTML, "zh-CN"},
+		{"legacy empty", strings.Replace(currentHTML, `<html lang="zh-CN">`, `<html lang="">`, 1), ""},
+	} {
+		t.Run(template.name, func(t *testing.T) {
+			defaultDistFiles[IndexFile] = []byte(template.html)
+			for _, cookie := range []struct {
+				name, header, wantLanguage string
+			}{
+				{"no cookie", "", template.defaultLanguage},
+				{"empty cookie", "language=", template.defaultLanguage},
+				{"English cookie", "language=en-US", "en-US"},
+				{"Japanese cookie", "language=ja-JP", "ja-JP"},
+				{"underscore cookie", "language=ja_JP", "ja-JP"},
+				{"reject double quote injection", "language=en-US%22%20onload%3D%22alert%281%29", template.defaultLanguage},
+				{"reject single quote injection", "language=ja-JP%27%20onload%3D%27alert%281%29", template.defaultLanguage},
+			} {
+				t.Run(cookie.name, func(t *testing.T) {
+					for _, path := range []string{"/", "/instance/language-regression"} {
+						req := httptest.NewRequest(http.MethodGet, path, nil)
+						if cookie.header != "" {
+							req.Header.Set("Cookie", cookie.header)
+						}
+						response := httptest.NewRecorder()
+						engine.ServeHTTP(response, req)
+						body := response.Body.String()
+						wantTag := `<html lang="` + cookie.wantLanguage + `">`
+						if response.Code != http.StatusOK || !strings.Contains(body, wantTag) {
+							t.Errorf("GET %s with Cookie %q: status=%d, want %q in body %q", path, cookie.header, response.Code, wantTag, body)
+						}
+						if strings.Contains(body, "onload=") || strings.Contains(body, "alert(1)") {
+							t.Errorf("GET %s reflected an unsafe language cookie: %q", path, body)
+						}
+					}
+				})
 			}
 		})
 	}

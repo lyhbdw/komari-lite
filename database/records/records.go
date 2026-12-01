@@ -20,10 +20,20 @@ func DeleteAll() error {
 }
 
 func GetRecordsByClientAndTime(uuid string, start, end time.Time) ([]models.Record, error) {
-	return metricstore.GetRecordsByClientAndTime(context.Background(), uuid, start, end)
+	return GetRecordsByClientAndTimeWithContext(context.Background(), uuid, start, end)
+}
+
+// GetRecordsByClientAndTimeWithContext preserves cancellation for metric SQL.
+func GetRecordsByClientAndTimeWithContext(ctx context.Context, uuid string, start, end time.Time) ([]models.Record, error) {
+	return metricstore.GetRecordsByClientAndTime(ctx, uuid, start, end)
 }
 
 // GetRecordsByTime 获取所有客户端在时间范围内的记录。
 func GetRecordsByTime(start, end time.Time) ([]models.Record, error) {
-	return metricstore.GetRecordsByTime(context.Background(), start, end)
+	return GetRecordsByTimeWithContext(context.Background(), start, end)
+}
+
+// GetRecordsByTimeWithContext preserves cancellation for all-client metric SQL.
+func GetRecordsByTimeWithContext(ctx context.Context, start, end time.Time) ([]models.Record, error) {
+	return metricstore.GetRecordsByTime(ctx, start, end)
 }

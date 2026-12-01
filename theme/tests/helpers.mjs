@@ -9,7 +9,7 @@ const root = resolve(dirname(new URL(import.meta.url).pathname), '..')
 
 // Test-only transpilation uses the existing Vite/TypeScript toolchain. Tests stay
 // outside src; no test runtime or node-only imports enter the application build.
-export async function loadSource(path, { stubs = {} } = {}) {
+export async function loadSource(path, { stubs = {}, inlineTemplate = false } = {}) {
   const directory = await mkdtemp(resolve(root, 'tests/.tmp-'))
   const outfile = resolve(directory, 'module.mjs')
   await build({
@@ -28,12 +28,12 @@ export async function loadSource(path, { stubs = {} } = {}) {
           if (args.path in stubs)
             return { path: args.path, namespace: 'test-stub' }
         })
-        builder.onLoad({ filter: /.*/, namespace: 'test-stub' }, args => ({ contents: stubs[args.path], loader: 'ts' }))
+        builder.onLoad({ filter: /.*/, namespace: 'test-stub' }, args => ({ contents: stubs[args.path], loader: 'ts', resolveDir: root }))
         builder.onLoad({ filter: /\.vue$/ }, async (args) => {
           const source = await readFile(args.path, 'utf8')
           const { descriptor } = parse(source, { filename: args.path })
-          const compiled = compileScript(descriptor, { id: 'test', genDefaultAs: '__component' })
-          return { contents: `${compiled.content}\n__component.render = () => null; export default __component;`, loader: 'ts' }
+          const compiled = compileScript(descriptor, { id: 'test', genDefaultAs: '__component', inlineTemplate })
+          return { contents: `${compiled.content}\n${inlineTemplate ? '' : '__component.render = () => null;'} export default __component;`, loader: 'ts' }
         })
       },
     }],

@@ -8,6 +8,7 @@ import (
 	"os"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	monitoring "github.com/lyhbdw/komari-lite/agent/monitoring/unit"
@@ -19,10 +20,45 @@ import (
 
 var flags = pkg_flags.GlobalConfig
 
+const (
+	reconnectBasicInfoIdle uint32 = iota
+	reconnectBasicInfoRunning
+	reconnectBasicInfoPending
+)
+
+var reconnectBasicInfoState atomic.Uint32
+
 // Reconnects refresh aged addresses, not every fresh success/negative cache entry.
 func onReconnected() {
 	monitoring.RefreshIPCacheOnReconnect()
-	go UpdateBasicInfo()
+	for {
+		switch reconnectBasicInfoState.Load() {
+		case reconnectBasicInfoPending:
+			return
+		case reconnectBasicInfoRunning:
+			if reconnectBasicInfoState.CompareAndSwap(reconnectBasicInfoRunning, reconnectBasicInfoPending) {
+				return
+			}
+		case reconnectBasicInfoIdle:
+			// Acquire admission before creating a goroutine, not at the upload mutex.
+			if !reconnectBasicInfoState.CompareAndSwap(reconnectBasicInfoIdle, reconnectBasicInfoRunning) {
+				continue
+			}
+			go func() {
+				for {
+					UpdateBasicInfo()
+					// Success, deduplication and errors all release admission here.
+					// A racing trigger either marks pending or acquires the idle gate.
+					if reconnectBasicInfoState.CompareAndSwap(reconnectBasicInfoRunning, reconnectBasicInfoIdle) {
+						return
+					}
+					// Consume one merged trigger before collecting the latest payload.
+					reconnectBasicInfoState.Store(reconnectBasicInfoRunning)
+				}
+			}()
+			return
+		}
+	}
 }
 
 func DoUploadBasicInfoWorks() {

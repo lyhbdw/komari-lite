@@ -104,6 +104,7 @@ const remainingValue = computed(() => {
 const formattedRemainingValue = computed(() => {
   return financeHelper.formatFinanceAmount(remainingValue.value, exchangeRateBaseCurrency.value)
 })
+const hasLongFinanceSymbol = computed(() => formattedRemainingValue.value.symbol.length > 1)
 const baseRemainingValueCNY = computed(() => {
   return financeHelper.calculateTotalBaseRemainingValueCNY(summaryNodes.value, exchangeRates.value, excludeFreeNodes.value)
 })
@@ -271,7 +272,7 @@ onMounted(async () => {
         <CardX
           hoverable
           class="group h-full border border-border/70 bg-card hover:border-foreground/25 hover:shadow-xs rounded-xl transition-all duration-200 cursor-pointer shadow-xs"
-          content-class="h-full !p-3" @click="openFinanceDialog = true"
+          :content-class="hasLongFinanceSymbol ? 'h-full !px-3 !py-2' : 'h-full !p-3'" @click="openFinanceDialog = true"
         >
           <div class="flex h-full flex-col justify-between gap-1">
             <div class="flex items-start justify-between">
@@ -289,15 +290,24 @@ onMounted(async () => {
             </div>
             <Transition v-bind="metricSwitchTransitionProps">
               <div
-                :key="`remaining-value-${summaryTransitionKey}`" class="flex items-baseline gap-1 min-w-0"
+                :key="`remaining-value-${summaryTransitionKey}`" class="min-w-0"
+                :class="hasLongFinanceSymbol ? 'relative' : 'flex items-baseline gap-1'"
                 :style="getMetricSwitchStyle(2)"
               >
-                <span class="text-md md:text-2xl font-bold dark:font-semibold leading-none tracking-tight font-mono tabular-nums">
-                  {{ formattedRemainingValue.symbol }}{{ formattedRemainingValue.value }}
+                <!-- Keep a long prefix above the intact number, not in its min-content width. -->
+                <span
+                  class="text-md lg:text-2xl font-bold dark:font-semibold leading-none tracking-tight font-mono tabular-nums"
+                  :class="{ 'block min-w-0': hasLongFinanceSymbol }"
+                >
+                  <span
+                    v-if="hasLongFinanceSymbol"
+                    class="block mb-0.5 text-[11px] md:text-xs font-medium leading-tight text-muted-foreground"
+                  >{{ formattedRemainingValue.symbol }}</span><template v-else>{{ formattedRemainingValue.symbol }}</template>{{ formattedRemainingValue.value }}
                 </span>
                 <span
                   v-if="formattedRemainingValue.currency !== 'CNY' || formattedRemainingValue.symbol !== '¥'"
-                  class="block truncate text-[11px] md:text-xs font-medium text-muted-foreground"
+                  class="block text-[11px] md:text-xs font-medium text-muted-foreground"
+                  :class="hasLongFinanceSymbol ? 'absolute right-0 top-0 leading-tight' : 'truncate'"
                 >
                   {{ formattedRemainingValue.currency }}
                 </span>
