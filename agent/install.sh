@@ -42,7 +42,7 @@ effective_uid=$(id -u)
 
 # Default values
 service_name="komari-agent"
-target_dir="${KOMARI_INSTALL_DIR:-/opt/komari}"
+target_dir="${KOMARI_INSTALL_DIR:-/var/lib/komari-agent}"
 install_version=""
 local_binary=""
 download_base="${AGENT_DOWNLOAD_BASE:-}"

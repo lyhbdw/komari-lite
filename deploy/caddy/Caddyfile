@@ -1,0 +1,6 @@
+# Set KOMARI_DOMAIN in the Caddy service environment.
+# Keep Agent downloads on the panel route: /download/agent/latest is resolved
+# by Komari and must not be served from a stale static agent-assets directory.
+{$KOMARI_DOMAIN} {
+	reverse_proxy 127.0.0.1:25774
+}

@@ -1,0 +1,23 @@
+[Unit]
+Description=Komari Agent Service
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=simple
+User=komari
+StateDirectory=komari-agent
+StateDirectoryMode=0700
+ExecStart=/var/lib/komari-agent/run-agent.sh
+WorkingDirectory=/var/lib/komari-agent
+Restart=always
+RestartSec=2
+NoNewPrivileges=true
+CapabilityBoundingSet=
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+ReadWritePaths=/var/lib/komari-agent
+
+[Install]
+WantedBy=multi-user.target

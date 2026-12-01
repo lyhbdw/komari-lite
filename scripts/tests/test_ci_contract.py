@@ -160,6 +160,14 @@ class WorkflowContractTests(unittest.TestCase):
         text = self.read("ci-gate.yml")
         self.assertIn("run: bash scripts/check-ci-contract.sh", text)
 
+    def test_gate_runs_agent_deployment_acceptance(self):
+        data = self.parsed("ci-gate.yml")
+        steps = data["jobs"]["contracts"]["steps"]
+        self.assertTrue(any(
+            step.get("run") == "python3 -m unittest scripts.tests.test_agent_deployment -v"
+            for step in steps
+        ), "deployment templates and public update behavior must be tested in CI")
+
     def test_build_workflows_follow_the_module_security_toolchain(self):
         for filename in ("build.yml", "development.yml", "release.yml", "snapshot.yml", "release-docker.yml", "docker-publish.yml"):
             with self.subTest(workflow=filename):
