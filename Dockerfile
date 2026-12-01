@@ -1,4 +1,6 @@
-ARG BASE_IMAGE=mirror.gcr.io/library/alpine:3.21
+# Use the official Alpine image through Amazon ECR Public. It provides the same
+# multi-architecture image without relying on mirror.gcr.io's shared quota.
+ARG BASE_IMAGE=public.ecr.aws/docker/library/alpine:3.21
 FROM ${BASE_IMAGE}
 
 WORKDIR /app
