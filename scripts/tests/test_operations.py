@@ -17,12 +17,16 @@ import time
 import unittest
 
 REPO = Path(__file__).resolve().parents[2]
-SCRATCH = Path('/root/.hermes/cache/scratch')
+SCRATCH = Path(os.environ.get(
+    'KOMARI_TEST_SCRATCH',
+    str(Path(tempfile.gettempdir()) / 'komari-ops-scratch'),
+))
 
 STUB = r'''#!/usr/bin/python3
 import json, os, pathlib, sys
 root = pathlib.Path(os.environ['KOMARI_TEST_ROOT']).resolve()
-assert str(root).startswith('/root/.hermes/cache/scratch/')
+scratch = pathlib.Path(os.environ['KOMARI_TEST_SCRATCH']).resolve()
+assert root.is_relative_to(scratch), (root, scratch)
 name = pathlib.Path(sys.argv[0]).name
 args = sys.argv[1:]
 with (root / 'events.jsonl').open('a') as f:
@@ -121,6 +125,7 @@ class Fixture(unittest.TestCase):
             'TMPDIR': str(self.root), 'XDG_CONFIG_HOME': str(self.root / 'config'),
             'XDG_DATA_HOME': str(self.root / 'local'),
             'KOMARI_TEST_ROOT': str(self.root), 'KOMARI_ROOT': str(self.root),
+            'KOMARI_TEST_SCRATCH': str(SCRATCH),
             'KOMARI_DATA_DIR': str(self.root / 'data'),
             'KOMARI_BACKUP_DIR': str(self.root / 'backups'),
             'KOMARI_ROLLBACK_DIR': str(self.root / 'rollbacks'),
