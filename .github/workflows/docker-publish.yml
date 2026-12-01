@@ -11,6 +11,9 @@ env:
   IMAGE_NAME: ${{ github.repository }}
 
 jobs:
+  ci-gate:
+    uses: ./.github/workflows/ci-gate.yml
+
   build-frontend:
     runs-on: ubuntu-latest
 
@@ -24,7 +27,7 @@ jobs:
           artifact-name: komari-frontend
 
   build-docker-binaries:
-    needs: build-frontend
+    needs: [ci-gate, build-frontend]
     runs-on: ubuntu-latest
 
     steps:
@@ -37,7 +40,7 @@ jobs:
       - name: Set up Go
         uses: actions/setup-go@v5
         with:
-          go-version: "1.25"
+          go-version-file: go.mod
 
       - name: Install Zig
         uses: ./.github/actions/setup-zig
@@ -47,10 +50,10 @@ jobs:
           GOOS: linux
           CGO_ENABLED: 1
           GIN_MODE: release
+          # Keep untrusted ref names out of the shell source.
+          VERSION: ${{ github.ref_name }}
         run: |
-          # The lite fork uses an independent release identifier while
-          # retaining the upstream 1.5.0 API baseline.
-          VERSION="1.0.0"
+          # Keep the embedded binary version aligned with OCI_VERSION.
           VERSION_HASH="${{ github.sha }}"
           LDFLAGS="-s -w -X github.com/lyhbdw/komari-lite/utils.CurrentVersion=${VERSION} -X github.com/lyhbdw/komari-lite/utils.VersionHash=${VERSION_HASH}"
 
@@ -67,7 +70,7 @@ jobs:
           path: komari-linux-*
 
   build-and-push-multi-arch:
-    needs: build-docker-binaries
+    needs: [ci-gate, build-docker-binaries]
     runs-on: ubuntu-latest
     permissions:
       contents: read

@@ -104,8 +104,11 @@ func publicGetPingMetricStats(ctx context.Context, req *rpc.JsonRpcRequest) (any
 		return nil, rpc.MakeError(rpc.InternalError, "metric store not initialized", nil)
 	}
 
-	taskList, err := tasks.GetAllPingTasks()
+	taskList, err := tasks.GetAllPingTasksWithContext(ctx)
 	if err != nil {
+		if ctxErr := historyContextError(ctx); ctxErr != nil {
+			return nil, ctxErr
+		}
 		return nil, rpc.MakeError(rpc.InternalError, "Failed to fetch ping tasks: "+err.Error(), nil)
 	}
 	taskMap := make(map[string]models.PingTask, len(taskList))
@@ -124,6 +127,9 @@ func publicGetPingMetricStats(ctx context.Context, req *rpc.JsonRpcRequest) (any
 
 	groupsByEntity, err := loadPublicPingMetricAggregateGroups(ctx, store, entityIDs, start, end, interval, now)
 	if err != nil {
+		if ctxErr := historyContextError(ctx); ctxErr != nil {
+			return nil, ctxErr
+		}
 		return nil, rpc.MakeError(rpc.InternalError, "Failed to query ping stats: "+err.Error(), nil)
 	}
 	stats := make([]publicPingMetricTaskStats, 0)

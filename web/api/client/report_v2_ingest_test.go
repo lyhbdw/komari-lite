@@ -57,6 +57,7 @@ func cleanupRawV2Client(t *testing.T, uuid string) {
 			entry.timer.Stop()
 			delete(postPresenceStates, uuid)
 		}
+		delete(clientPresenceStates, uuid)
 		postPresenceMu.Unlock()
 		agentRuntime.DeleteConnectedClients(uuid)
 		agentRuntime.DeleteLatestReport(uuid)

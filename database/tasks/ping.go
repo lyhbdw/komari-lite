@@ -128,6 +128,14 @@ func normalizePingClients(clients models.StringArray) models.StringArray {
 }
 
 func GetAllPingTasks() ([]models.PingTask, error) {
+	return GetAllPingTasksWithContext(context.Background())
+}
+
+// GetAllPingTasksWithContext keeps cache-miss SQL within the request budget.
+func GetAllPingTasksWithContext(ctx context.Context) ([]models.PingTask, error) {
+	if ctx == nil {
+		ctx = context.Background()
+	}
 	db := dbcore.GetDBInstance()
 	pingTasksCacheMu.RLock()
 	if cachedPingTasks != nil && pingTasksCacheDB == db {
@@ -139,7 +147,7 @@ func GetAllPingTasks() ([]models.PingTask, error) {
 	pingTasksCacheMu.RUnlock()
 
 	var tasks []models.PingTask
-	if err := db.Order("weight ASC").Order("id ASC").Find(&tasks).Error; err != nil {
+	if err := db.WithContext(ctx).Order("weight ASC").Order("id ASC").Find(&tasks).Error; err != nil {
 		return nil, err
 	}
 
@@ -261,5 +269,10 @@ func AddDefaultOnClientUUID(uuid string) error {
 }
 
 func GetPingRecords(uuid string, taskId int, start, end time.Time) ([]models.PingRecord, error) {
-	return metricstore.GetPingRecords(context.Background(), uuid, taskId, start, end)
+	return GetPingRecordsWithContext(context.Background(), uuid, taskId, start, end)
+}
+
+// GetPingRecordsWithContext preserves request cancellation through metric SQL.
+func GetPingRecordsWithContext(ctx context.Context, uuid string, taskId int, start, end time.Time) ([]models.PingRecord, error) {
+	return metricstore.GetPingRecords(ctx, uuid, taskId, start, end)
 }

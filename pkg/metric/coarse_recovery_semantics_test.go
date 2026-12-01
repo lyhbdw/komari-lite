@@ -10,7 +10,8 @@ import (
 func TestCrashRecoveryPreservesTagsLabelsAndNewReplacement(t *testing.T) {
 	ctx := context.Background()
 	path := filepath.Join(t.TempDir(), "tagged.db")
-	base := recoveryBase()
+	// This case replaces a raw-window prefix, not just a coarse parent.
+	base := time.Now().UTC().Truncate(5 * time.Minute)
 	runRecoveryCrashWriter(t, path, base, "tagged")
 	s, err := Open(ctx, recoveryTestConfig(path))
 	if err != nil {

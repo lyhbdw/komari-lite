@@ -142,8 +142,11 @@ func TestShouldInclude(t *testing.T) {
 			expected:    false,
 		},
 		{
-			name:        "normal interface with no filters",
-			nicName:     "eth0",
+			name: "normal interface with no filters",
+			// Do not use a host-owned name here. Linux CI runners may expose
+			// eth0 as a bridge/virtual port and the topology filter is expected
+			// to exclude those interfaces.
+			nicName:     "test-uplink0",
 			includeNics: nil,
 			excludeNics: nil,
 			expected:    true,
@@ -177,7 +180,7 @@ func TestShouldInclude(t *testing.T) {
 		},
 		{
 			name:        "interface not in exclude list",
-			nicName:     "wlan0",
+			nicName:     "test-uplink0",
 			includeNics: nil,
 			excludeNics: map[string]struct{}{
 				"eth0": {},

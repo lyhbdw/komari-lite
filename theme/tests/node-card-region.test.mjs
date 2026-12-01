@@ -8,6 +8,7 @@ import { compileScript, parse } from '@vue/compiler-sfc'
 import { renderToString } from '@vue/server-renderer'
 import { build } from 'esbuild'
 import { createSSRApp, h } from 'vue'
+import { clickElement, createNodeRouter, findElements, mountNavigation } from './node-navigation-helpers.mjs'
 
 const warnings = []
 const root = resolve(dirname(new URL(import.meta.url).pathname), '..')
@@ -70,6 +71,7 @@ async function renderCard(overrides = {}, online = true) {
     ...overrides,
   }
   const app = createSSRApp({ render: () => h(NodeCard, { node }) })
+  app.use(await createNodeRouter('/monitor/'))
   app.config.warnHandler = message => warnings.push(message)
   return { html: await renderToString(app), warnings: [...warnings] }
 }
@@ -117,4 +119,54 @@ test('offline card labels cached metrics with the last report time', async () =>
   assert.match(html, /2025/)
   assert.match(html, /opacity-65 saturate-50/)
   assert.match(html, /IPv6：送中/)
+})
+
+test('card node name is a native detail link for online and offline nodes', async () => {
+  for (const online of [true, false]) {
+    const { html, warnings: renderWarnings } = await renderCard({ uuid: 'edge/one' }, online)
+    const header = html.match(/<header>(.*?)<\/header>/s)?.[1] ?? ''
+    const link = header.match(/<a\b[^>]+href="\/monitor\/instance\/edge%2Fone"[^>]*>\s*Dual stack\s*<\/a>/)
+    assert.ok(link, 'the node name must render as a real, base-aware detail anchor')
+    assert.doesNotMatch(link[0], /tabindex="-1"|role="button"/)
+    assert.equal((html.match(/<a\b/g) ?? []).length, 1, 'only the name is linked, never the entire card')
+    assert.deepEqual(renderWarnings, [])
+  }
+})
+
+test('card name link has an explicit visible keyboard focus indicator', async () => {
+  const { html } = await renderCard()
+  const link = html.match(/<a\b[^>]+href="[^"]*\/instance\/node"[^>]*>/)?.[0] ?? ''
+  assert.match(link, /focus-visible:outline-2/)
+  assert.match(link, /focus-visible:outline-offset-2/)
+  assert.match(link, /focus-visible:outline-ring/)
+})
+
+test('card name navigation does not bubble into the preserved whole-card click', async () => {
+  let cardClicks = 0
+  const node = { uuid: 'node', name: 'Dual stack', online: true, tags: '', os: 'Linux', price: 0 }
+  const mounted = await mountNavigation(NodeCard, {
+    node,
+    onClick: () => { cardClicks++ },
+  })
+  try {
+    const [link] = findElements(mounted.root, element => element.type === 'a')
+    const [card] = findElements(mounted.root, element => element.type === 'article')
+    assert.ok(link)
+    const event = await clickElement(link)
+    assert.equal(mounted.router.currentRoute.value.fullPath, '/instance/node')
+    assert.equal(event.defaultPrevented, true)
+    assert.equal(cardClicks, 0, 'RouterLink must not also emit the parent navigation event')
+
+    await mounted.router.push('/')
+    const modifiedClick = await clickElement(link, { ctrlKey: true })
+    assert.equal(modifiedClick.defaultPrevented, false, 'modified clicks keep native link behavior')
+    assert.equal(mounted.router.currentRoute.value.fullPath, '/')
+    assert.equal(cardClicks, 0)
+
+    await clickElement(card)
+    assert.equal(cardClicks, 1, 'clicking the card outside the name still emits once')
+  }
+  finally {
+    mounted.unmount()
+  }
 })

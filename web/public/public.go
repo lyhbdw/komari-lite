@@ -81,6 +81,10 @@ func replaceHTMLLanguage(htmlStr, language string) string {
 	}{
 		{`<html lang="en">`, `<html lang="` + language + `">`},
 		{`<html lang='en'>`, `<html lang='` + language + `'>`},
+		{`<html lang="zh-CN">`, `<html lang="` + language + `">`},
+		{`<html lang='zh-CN'>`, `<html lang='` + language + `'>`},
+		{`<html lang="">`, `<html lang="` + language + `">`},
+		{`<html lang=''>`, `<html lang='` + language + `'>`},
 		{`<html>`, `<html lang="` + language + `">`},
 	}
 
@@ -291,7 +295,7 @@ func Static(r *gin.RouterGroup, noRoute func(handlers ...gin.HandlerFunc)) {
 
 	// 2. 静态资源路由 /themes/:id/*path
 	// 允许访问 /themes/MyTheme/theme.json 和 /themes/MyTheme/dist/assets/a.js
-	r.GET("/themes/:id/*path", func(c *gin.Context) {
+	serveThemeAsset := func(c *gin.Context) {
 		themeID := c.Param("id")
 		if themeID != DefaultTheme && themeID != "__admin__" {
 			c.Status(http.StatusNotFound)
@@ -306,7 +310,9 @@ func Static(r *gin.RouterGroup, noRoute func(handlers ...gin.HandlerFunc)) {
 			return
 		}
 		c.Status(http.StatusNotFound)
-	})
+	}
+	r.GET("/themes/:id/*path", serveThemeAsset)
+	r.HEAD("/themes/:id/*path", serveThemeAsset)
 
 	// 3. SPA 路由 (noRoute)
 	noRoute(func(c *gin.Context) {

@@ -7,8 +7,7 @@ on:
       - main
 
 permissions:
-  contents: write
-  packages: write
+  contents: read
 
 env:
   REGISTRY: ghcr.io
@@ -19,6 +18,10 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  ci-gate:
+    needs: validate-ref
+    uses: ./.github/workflows/ci-gate.yml
+
   validate-ref:
     runs-on: ubuntu-latest
     steps:
@@ -72,7 +75,7 @@ jobs:
           artifact-name: komari-frontend
 
   build-and-attach-binaries:
-    needs: [prepare, build-frontend]
+    needs: [ci-gate, prepare, build-frontend]
     runs-on: ubuntu-latest
 
     strategy:
@@ -100,7 +103,7 @@ jobs:
       - name: Set up Go
         uses: actions/setup-go@v5
         with:
-          go-version: "1.25"
+          go-version-file: go.mod
 
       - name: Install Zig cross-compiler toolchain
         uses: ./.github/actions/setup-zig
@@ -119,7 +122,7 @@ jobs:
           fi
           VERSION="${{ needs.prepare.outputs.version }}"
           VERSION_HASH="${{ github.sha }}" # Use commit SHA for hash
-          go build -tags nomsgpack -trimpath -ldflags="-s -w -X github.com/lyhbdw/komari-lite/utils.CurrentVersion=${VERSION} -X github.com/lyhbdw/komari-lite/utils.VersionHash=${VERSION_HASH}" -o $BINARY_NAME
+          go build -tags nomsgpack,sqlite_omit_load_extension -trimpath -ldflags="-s -w -X github.com/lyhbdw/komari-lite/utils.CurrentVersion=${VERSION} -X github.com/lyhbdw/komari-lite/utils.VersionHash=${VERSION_HASH}" -o $BINARY_NAME
           sha256sum "$BINARY_NAME" > "$BINARY_NAME.sha256"
 
       - name: Upload binary as artifact
@@ -129,7 +132,7 @@ jobs:
           path: komari-${{ matrix.goos }}-${{ matrix.goarch }}*
 
   publish-snapshot-release:
-    needs: [prepare, build-and-attach-binaries]
+    needs: [ci-gate, prepare, build-and-attach-binaries]
     runs-on: ubuntu-latest
     permissions:
       actions: write
@@ -153,6 +156,7 @@ jobs:
       - name: Download all binaries
         uses: actions/download-artifact@v4
         with:
+          pattern: komari-linux-*
           path: artifacts
           merge-multiple: true
 
@@ -201,7 +205,7 @@ jobs:
         shell: bash
 
   build-and-push-docker:
-    needs: [prepare, build-and-attach-binaries, publish-snapshot-release]
+    needs: [ci-gate, prepare, build-and-attach-binaries, publish-snapshot-release]
     runs-on: ubuntu-latest
     permissions:
       contents: read

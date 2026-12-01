@@ -20,10 +20,16 @@ func OpenTestDB(t testContext) *gorm.DB {
 	if err != nil {
 		t.Fatalf("open test db: %v", err)
 	}
+	// file::memory: creates a database per SQLite connection. Keep the test
+	// database on one connection so AutoMigrate and later queries see the same
+	// schema on every runner.
+	sqlDB, err := db.DB()
+	if err != nil {
+		t.Fatalf("get test db handle: %v", err)
+	}
+	sqlDB.SetMaxOpenConns(1)
 	t.Cleanup(func() {
-		if sqlDB, err := db.DB(); err == nil {
-			_ = sqlDB.Close()
-		}
+		_ = sqlDB.Close()
 	})
 	return db
 }

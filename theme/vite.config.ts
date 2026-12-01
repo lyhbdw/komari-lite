@@ -1,16 +1,12 @@
 import type { Plugin } from 'vite'
 import { execSync } from 'node:child_process'
-import { existsSync } from 'node:fs'
-import { createRequire } from 'node:module'
+import { createWriteStream, existsSync } from 'node:fs'
+import { ZipArchive } from 'archiver'
 import { resolve } from 'node:path'
 import { fileURLToPath, URL } from 'node:url'
 import tailwindcss from '@tailwindcss/vite'
 import vue from '@vitejs/plugin-vue'
 import { defineConfig } from 'vite'
-
-const require = createRequire(import.meta.url)
-const fs = require('node:fs')
-const archiver = require('archiver')
 
 function getCommitHash(): string {
   try {
@@ -50,8 +46,8 @@ function komariThemeZip(): Plugin {
         return
       }
 
-      const output = fs.createWriteStream(outputPath)
-      const archive = archiver('zip', { zlib: { level: 9 } })
+      const output = createWriteStream(outputPath)
+      const archive = new ZipArchive({ zlib: { level: 9 } })
 
       return new Promise((resolve, reject) => {
         output.on('close', () => {
