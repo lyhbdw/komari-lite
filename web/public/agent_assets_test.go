@@ -127,8 +127,14 @@ func TestServeAgentAssetAllowsOnlyPinnedFiles(t *testing.T) {
 			if tt.contentType != "" && response.Header().Get("Content-Type") != tt.contentType {
 				t.Fatalf("Content-Type = %q, want %q", response.Header().Get("Content-Type"), tt.contentType)
 			}
-			if tt.wantStatus == http.StatusOK && response.Header().Get("Cache-Control") != "public, max-age=31536000, immutable" {
-				t.Fatalf("Cache-Control = %q", response.Header().Get("Cache-Control"))
+			if tt.wantStatus == http.StatusOK {
+				wantCache := "public, max-age=31536000, immutable"
+				if strings.HasPrefix(tt.path, "/download/agent/latest/") {
+					wantCache = "no-store"
+				}
+				if got := response.Header().Get("Cache-Control"); got != wantCache {
+					t.Fatalf("Cache-Control = %q, want %q", got, wantCache)
+				}
 			}
 		})
 	}

@@ -50,6 +50,12 @@ func isValidVersion(v string) bool {
 // the operator. It deliberately does not proxy GitHub or accept arbitrary
 // paths, versions, or filenames.
 func ServeAgentAsset(c *gin.Context) {
+	// Mutable aliases and misses must never pin an old release in a browser/CDN.
+	// Only a successfully opened, explicitly versioned asset is immutable.
+	c.Header("Cache-Control", "no-store")
+	c.Header("CDN-Cache-Control", "no-store")
+	c.Header("Cloudflare-CDN-Cache-Control", "no-store")
+
 	reqVersion := c.Param("version")
 	asset := c.Param("asset")
 	contentType, allowed := allowedAgentAssets[asset]
@@ -105,9 +111,11 @@ func ServeAgentAsset(c *gin.Context) {
 	}
 	defer file.Close()
 
-	c.Header("Cache-Control", "public, max-age=31536000, immutable")
-	c.Header("CDN-Cache-Control", "public, max-age=31536000")
-	c.Header("Cloudflare-CDN-Cache-Control", "public, max-age=31536000")
+	if reqVersion != "latest" {
+		c.Header("Cache-Control", "public, max-age=31536000, immutable")
+		c.Header("CDN-Cache-Control", "public, max-age=31536000")
+		c.Header("Cloudflare-CDN-Cache-Control", "public, max-age=31536000")
+	}
 	c.DataFromReader(http.StatusOK, info.Size(), contentType, file, nil)
 }
 

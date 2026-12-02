@@ -29,6 +29,9 @@ jobs:
       - name: Test install, backup and restore safety
         run: python3 -m unittest scripts.tests.test_operations -v
 
+      - name: Test Agent deployment templates and public release behavior
+        run: python3 -m unittest scripts.tests.test_agent_deployment -v
+
   frontend:
     runs-on: ubuntu-latest
     timeout-minutes: 20
