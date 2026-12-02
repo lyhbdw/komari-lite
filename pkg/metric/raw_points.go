@@ -26,6 +26,48 @@ type rawSeriesKey struct {
 	tagsHash   string
 }
 
+type rawMetricEntityKey struct {
+	metricName string
+	entityID   string
+}
+
+func (s *Store) ensureRawSeriesIndexLocked() {
+	if s.rawSeriesByMetricEntity != nil {
+		return
+	}
+	s.rawSeriesByMetricEntity = make(map[rawMetricEntityKey]map[string]*rawSeries)
+	for key, series := range s.raw {
+		if series != nil {
+			s.addRawSeriesIndexLocked(key, series)
+		}
+	}
+}
+
+func (s *Store) addRawSeriesIndexLocked(key rawSeriesKey, series *rawSeries) {
+	if s.rawSeriesByMetricEntity == nil {
+		return
+	}
+	groupKey := rawMetricEntityKey{metricName: key.metricName, entityID: key.entityID}
+	byTags := s.rawSeriesByMetricEntity[groupKey]
+	if byTags == nil {
+		byTags = make(map[string]*rawSeries)
+		s.rawSeriesByMetricEntity[groupKey] = byTags
+	}
+	byTags[key.tagsHash] = series
+}
+
+func (s *Store) removeRawSeriesIndexLocked(key rawSeriesKey) {
+	if s.rawSeriesByMetricEntity == nil {
+		return
+	}
+	groupKey := rawMetricEntityKey{metricName: key.metricName, entityID: key.entityID}
+	byTags := s.rawSeriesByMetricEntity[groupKey]
+	delete(byTags, key.tagsHash)
+	if len(byTags) == 0 {
+		delete(s.rawSeriesByMetricEntity, groupKey)
+	}
+}
+
 type rawSample struct {
 	timestamp int64
 	value     float64
@@ -196,6 +238,7 @@ func (s *Store) writeRawPointsAt(points []preparedMetricPoint, now time.Time) ma
 	dirtyLabels := make(map[*rawSeries]struct{})
 	s.rawMu.Lock()
 	defer s.rawMu.Unlock()
+	s.ensureRawSeriesIndexLocked()
 	s.compressRawBeforeLocked("", directCutoff)
 	s.pruneRawBeforeLocked("", rawCutoff)
 	for _, point := range points {
@@ -207,6 +250,7 @@ func (s *Store) writeRawPointsAt(points []preparedMetricPoint, now time.Time) ma
 		if series == nil {
 			series = &rawSeries{tagsJSON: point.tagsJSON, labelIDs: make(map[string]uint32)}
 			s.raw[key] = series
+			s.addRawSeriesIndexLocked(key, series)
 		}
 		labelID, ok := series.labelIDs[point.labelsHash]
 		if !ok {
@@ -337,21 +381,13 @@ func (s *Store) queryRawPointsBatch(ctx context.Context, query BatchQuery) (map[
 
 	s.rawMu.RLock()
 	defer s.rawMu.RUnlock()
-	for key, series := range s.raw {
-		if _, ok := metricNames[key.metricName]; !ok {
-			continue
-		}
-		if len(entityIDs) > 0 {
-			if _, ok := entityIDs[key.entityID]; !ok {
-				continue
-			}
-		}
+	err := s.visitRawSeriesLocked(ctx, metricNames, entityIDs, func(key rawSeriesKey, series *rawSeries) error {
 		tags, ok, err := matchRawTags(series.tagsJSON, query.Tags)
 		if err != nil {
-			return nil, err
+			return err
 		}
 		if !ok {
-			continue
+			return nil
 		}
 		labels := make(map[uint32]map[string]string)
 		directStart := sort.Search(len(series.samples), func(i int) bool { return series.samples[i].timestamp >= start })
@@ -364,7 +400,14 @@ func (s *Store) queryRawPointsBatch(ctx context.Context, query BatchQuery) (map[
 		metricPoints.grow(additional)
 		if series.compressed.count > 0 && start <= series.compressed.lastStamp && end >= series.compressed.firstStamp() {
 			decoder := newRawSampleDecoderAtOrAfter(series.compressed, start)
+			decoded := 0
 			for sample, more := decoder.next(); more; sample, more = decoder.next() {
+				if decoded%256 == 0 {
+					if err := ctx.Err(); err != nil {
+						return err
+					}
+				}
+				decoded++
 				if sample.timestamp < start {
 					continue
 				}
@@ -373,18 +416,27 @@ func (s *Store) queryRawPointsBatch(ctx context.Context, query BatchQuery) (map[
 				}
 				labelMap, err := rawSampleLabels(series, labels, sample.labelID)
 				if err != nil {
-					return nil, err
+					return err
 				}
 				appendRawQueryPoint(metricPoints, key, tags, labelMap, sample)
 			}
 		}
-		for _, sample := range series.samples[directStart:directEnd] {
+		for sampleIndex, sample := range series.samples[directStart:directEnd] {
+			if sampleIndex%256 == 0 {
+				if err := ctx.Err(); err != nil {
+					return err
+				}
+			}
 			labelMap, err := rawSampleLabels(series, labels, sample.labelID)
 			if err != nil {
-				return nil, err
+				return err
 			}
 			appendRawQueryPoint(metricPoints, key, tags, labelMap, sample)
 		}
+		return nil
+	})
+	if err != nil {
+		return nil, err
 	}
 	result := make(map[string][]Point, len(matched))
 	for metricName, metricPoints := range matched {
@@ -392,6 +444,76 @@ func (s *Store) queryRawPointsBatch(ctx context.Context, query BatchQuery) (map[
 		result[metricName] = metricPoints.points
 	}
 	return result, nil
+}
+
+func (s *Store) visitRawSeriesLocked(ctx context.Context, metricNames, entityIDs map[string]struct{}, visit func(rawSeriesKey, *rawSeries) error) error {
+	visited := 0
+	checkContext := func() error {
+		if visited%64 == 0 {
+			if err := ctx.Err(); err != nil {
+				return err
+			}
+		}
+		visited++
+		return nil
+	}
+	if s.rawSeriesByMetricEntity == nil {
+		for key, series := range s.raw {
+			if err := checkContext(); err != nil {
+				return err
+			}
+			if _, ok := metricNames[key.metricName]; !ok {
+				continue
+			}
+			if len(entityIDs) > 0 {
+				if _, ok := entityIDs[key.entityID]; !ok {
+					continue
+				}
+			}
+			if err := visit(key, series); err != nil {
+				return err
+			}
+		}
+		return nil
+	}
+	if len(entityIDs) == 0 {
+		for groupKey, byTags := range s.rawSeriesByMetricEntity {
+			if err := checkContext(); err != nil {
+				return err
+			}
+			if _, ok := metricNames[groupKey.metricName]; !ok {
+				continue
+			}
+			for tagsHash, series := range byTags {
+				if err := checkContext(); err != nil {
+					return err
+				}
+				key := rawSeriesKey{metricName: groupKey.metricName, entityID: groupKey.entityID, tagsHash: tagsHash}
+				if err := visit(key, series); err != nil {
+					return err
+				}
+			}
+		}
+		return nil
+	}
+	for metricName := range metricNames {
+		for entityID := range entityIDs {
+			if err := checkContext(); err != nil {
+				return err
+			}
+			groupKey := rawMetricEntityKey{metricName: metricName, entityID: entityID}
+			for tagsHash, series := range s.rawSeriesByMetricEntity[groupKey] {
+				if err := checkContext(); err != nil {
+					return err
+				}
+				key := rawSeriesKey{metricName: metricName, entityID: entityID, tagsHash: tagsHash}
+				if err := visit(key, series); err != nil {
+					return err
+				}
+			}
+		}
+	}
+	return nil
 }
 
 func rawSampleLabels(series *rawSeries, labels map[uint32]map[string]string, labelID uint32) (map[string]string, error) {
@@ -436,21 +558,30 @@ func (s *Store) rawEntityIDs(ctx context.Context, query Query) ([]string, error)
 		start = visibleCutoff
 	}
 	seen := make(map[string]struct{})
-	for key, series := range s.raw {
-		if key.metricName != query.MetricName || (query.EntityID != "" && key.entityID != query.EntityID) {
-			continue
-		}
+	metricNames := map[string]struct{}{query.MetricName: struct{}{}}
+	entityIDs := make(map[string]struct{}, 1)
+	if query.EntityID != "" {
+		entityIDs[query.EntityID] = struct{}{}
+	}
+	err := s.visitRawSeriesLocked(ctx, metricNames, entityIDs, func(key rawSeriesKey, series *rawSeries) error {
 		_, ok, err := matchRawTags(series.tagsJSON, query.Tags)
 		if err != nil {
-			return nil, err
+			return err
 		}
 		if !ok {
-			continue
+			return nil
 		}
 		found := false
 		if series.compressed.count > 0 && start <= series.compressed.lastStamp && end >= series.compressed.firstStamp() {
 			decoder := newRawSampleDecoderAtOrAfter(series.compressed, start)
+			decoded := 0
 			for sample, more := decoder.next(); more; sample, more = decoder.next() {
+				if decoded%256 == 0 {
+					if err := ctx.Err(); err != nil {
+						return err
+					}
+				}
+				decoded++
 				if sample.timestamp < start {
 					continue
 				}
@@ -463,11 +594,18 @@ func (s *Store) rawEntityIDs(ctx context.Context, query Query) ([]string, error)
 		}
 		if !found {
 			index := sort.Search(len(series.samples), func(i int) bool { return series.samples[i].timestamp >= start })
+			if err := ctx.Err(); err != nil {
+				return err
+			}
 			found = index < len(series.samples) && series.samples[index].timestamp <= end
 		}
 		if found {
 			seen[key.entityID] = struct{}{}
 		}
+		return nil
+	})
+	if err != nil {
+		return nil, err
 	}
 	result := make([]string, 0, len(seen))
 	for entityID := range seen {
@@ -525,6 +663,7 @@ func (s *Store) deleteRawPoints(metricName, entityID string, tags map[string]str
 		}
 		deleted += int64(len(series.samples) + series.compressed.count)
 		delete(s.raw, key)
+		s.removeRawSeriesIndexLocked(key)
 	}
 	return deleted, nil
 }
@@ -552,6 +691,7 @@ func (s *Store) pruneRawBeforeLocked(metricName string, beforeMilli int64) int64
 		}
 		if series.compressed.count == 0 && len(series.samples) == 0 {
 			delete(s.raw, key)
+			s.removeRawSeriesIndexLocked(key)
 			continue
 		}
 		if compressedDeleted > 0 || directIndex > 0 {

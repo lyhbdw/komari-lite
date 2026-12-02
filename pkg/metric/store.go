@@ -64,6 +64,9 @@ type Store struct {
 	// rawMu protects the compact exact-sample window used by Store.Query.
 	rawMu sync.RWMutex
 	raw   map[rawSeriesKey]*rawSeries
+	// rawSeriesByMetricEntity narrows raw reads to the requested metric/entity.
+	// It is derived from raw and protected by rawMu.
+	rawSeriesByMetricEntity map[rawMetricEntityKey]map[string]*rawSeries
 	// hotMu protects minute summaries that may still receive an exact upsert
 	// from the ten-minute raw window. Exact samples are never persisted.
 	hotMu      sync.RWMutex
@@ -401,6 +404,7 @@ func (s *Store) Close() error {
 	cancel()
 	s.rawMu.Lock()
 	s.raw = nil
+	s.rawSeriesByMetricEntity = nil
 	s.rawMu.Unlock()
 	// Coarse summaries deliberately remain process-local until their window is
 	// sealed. The configured behavior drops an unsealed parent on shutdown.
