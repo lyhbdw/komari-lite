@@ -68,6 +68,7 @@ export default defineConfig(({ mode }) => {
       ],
     },
     build: {
+      manifest: true,
       assetsDir: "assets",
       outDir: "dist",
       chunkSizeWarningLimit: 800,

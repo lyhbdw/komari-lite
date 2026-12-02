@@ -31,7 +31,8 @@ func decodeEmbeddedDist(archive []byte) (map[string][]byte, error) {
 	}
 
 	files := make(map[string][]byte)
-	reader := tar.NewReader(bytes.NewReader(tarBytes))
+	tarData := bytes.NewReader(tarBytes)
+	reader := tar.NewReader(tarData)
 	for {
 		header, err := reader.Next()
 		if err == io.EOF {
@@ -56,8 +57,15 @@ func decodeEmbeddedDist(archive []byte) (map[string][]byte, error) {
 		case tar.TypeDir:
 			continue
 		case tar.TypeReg, tar.TypeRegA:
-			content, err := io.ReadAll(reader)
-			if err != nil {
+			if header.Size < 0 || uint64(header.Size) > uint64(^uint(0)>>1) {
+				return nil, fmt.Errorf("invalid embedded tar entry size %q: %d", name, header.Size)
+			}
+			remaining := tarData.Len()
+			if header.Size > int64(remaining) {
+				return nil, fmt.Errorf("embedded tar entry %q exceeds archive remainder: %d > %d", name, header.Size, remaining)
+			}
+			content := make([]byte, int(header.Size))
+			if _, err := io.ReadFull(reader, content); err != nil {
 				return nil, fmt.Errorf("read tar entry %q: %w", name, err)
 			}
 			if _, exists := files[name]; exists {

@@ -14,20 +14,8 @@ jobs:
   ci-gate:
     uses: ./.github/workflows/ci-gate.yml
 
-  build-frontend:
-    runs-on: ubuntu-latest
-
-    steps:
-      - name: Checkout code
-        uses: actions/checkout@v4
-
-      - name: Build frontend artifact
-        uses: ./.github/actions/build-frontend
-        with:
-          artifact-name: komari-frontend
-
   build-docker-binaries:
-    needs: [ci-gate, build-frontend]
+    needs: ci-gate
     runs-on: ubuntu-latest
 
     steps:

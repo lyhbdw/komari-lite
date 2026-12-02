@@ -61,21 +61,8 @@ jobs:
           echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
           echo "Snapshot version: ${VERSION}"
 
-  build-frontend:
-    needs: validate-ref
-    runs-on: ubuntu-latest
-
-    steps:
-      - name: Checkout code
-        uses: actions/checkout@v4
-
-      - name: Build frontend artifact
-        uses: ./.github/actions/build-frontend
-        with:
-          artifact-name: komari-frontend
-
   build-and-attach-binaries:
-    needs: [ci-gate, prepare, build-frontend]
+    needs: [ci-gate, prepare]
     runs-on: ubuntu-latest
 
     strategy:

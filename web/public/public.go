@@ -148,10 +148,13 @@ func Static(r *gin.RouterGroup, noRoute func(handlers ...gin.HandlerFunc)) {
 		panic("embedded default theme metadata is unavailable: " + err.Error())
 	}
 
+	defaultGenerated := generatedAssetPaths(defaultDistFiles)
+	adminGenerated := generatedAssetPaths(adminDistFiles)
+
 	// 核心逻辑：获取文件内容
 	// filePath: 相对于主题根目录的路径 (例如 "theme.json" 或 "dist/assets/a.js")
-	// 返回: content, contentType, exists
-	getFileContent := func(themeID string, relativePath string) ([]byte, string, bool) {
+	// 返回: content, contentType, exists, generated embedded output
+	getFileContent := func(themeID string, relativePath string) ([]byte, string, bool, bool) {
 		cleanPath := strings.TrimPrefix(relativePath, "/")
 
 		cleanPath = filepath.Clean(cleanPath)
@@ -159,44 +162,44 @@ func Static(r *gin.RouterGroup, noRoute func(handlers ...gin.HandlerFunc)) {
 
 		if themeID == "__admin__" {
 			if content, ok := adminDistFiles[strings.TrimPrefix(embedPath, DistDir+"/")]; ok {
-				return content, mime.TypeByExtension(filepath.Ext(embedPath)), true
+				return content, mime.TypeByExtension(filepath.Ext(embedPath)), true, adminGenerated[strings.TrimPrefix(embedPath, DistDir+"/")]
 			}
-			return nil, "", false
+			return nil, "", false, false
 		}
 
 		if strings.Contains(themeID, "..") || strings.Contains(themeID, "/") || strings.Contains(themeID, "\\") {
-			return nil, "", false
+			return nil, "", false, false
 		}
 		themeBasePath := filepath.Join(DataDir, ThemesDir, themeID)
 		if !isSafePath(themeBasePath, cleanPath) {
-			return nil, "", false
+			return nil, "", false, false
 		}
 		localPath := filepath.Join(themeBasePath, cleanPath)
 		if info, err := os.Stat(localPath); err == nil && !info.IsDir() {
 			content, err := os.ReadFile(localPath)
 			if err == nil {
-				return content, mime.TypeByExtension(filepath.Ext(localPath)), true
+				return content, mime.TypeByExtension(filepath.Ext(localPath)), true, false
 			}
 		}
 		if themeID != DefaultTheme {
-			return nil, "", false
+			return nil, "", false, false
 		}
 
 		// 2. 尝试从嵌入式 defaultTheme/{cleanPath} 读取
 		// fs.ReadFile 处理 embed 路径时使用 "/"
 		if strings.Contains(embedPath, "..") {
-			return nil, "", false
+			return nil, "", false, false
 		}
 
 		if strings.HasPrefix(embedPath, DistDir+"/") {
 			if content, ok := defaultDistFiles[strings.TrimPrefix(embedPath, DistDir+"/")]; ok {
-				return content, mime.TypeByExtension(filepath.Ext(embedPath)), true
+				return content, mime.TypeByExtension(filepath.Ext(embedPath)), true, defaultGenerated[strings.TrimPrefix(embedPath, DistDir+"/")]
 			}
 		} else if content, err := fs.ReadFile(defaultThemeFS, embedPath); err == nil {
-			return content, mime.TypeByExtension(filepath.Ext(embedPath)), true
+			return content, mime.TypeByExtension(filepath.Ext(embedPath)), true, false
 		}
 
-		return nil, "", false
+		return nil, "", false, false
 	}
 
 	// 核心逻辑：渲染 Index.html
@@ -213,7 +216,7 @@ func Static(r *gin.RouterGroup, noRoute func(handlers ...gin.HandlerFunc)) {
 
 		// 获取 dist/index.html (相对于主题根目录)
 		targetFile := path.Join(DistDir, IndexFile)
-		content, _, exists := getFileContent(currentTheme, targetFile)
+		content, _, exists, _ := getFileContent(currentTheme, targetFile)
 
 		if !exists {
 			c.String(http.StatusNotFound, "Index file missing (checked %s/dist/index.html and default).", currentTheme)
@@ -259,7 +262,7 @@ func Static(r *gin.RouterGroup, noRoute func(handlers ...gin.HandlerFunc)) {
 
 		// 其次：Lite 主题的 dist/favicon.ico。
 		themeFaviconPath := path.Join(DistDir, FaviconFile)
-		content, mimeType, exists := getFileContent(DefaultTheme, themeFaviconPath)
+		content, mimeType, exists, _ := getFileContent(DefaultTheme, themeFaviconPath)
 		if exists {
 			c.Data(http.StatusOK, mimeType, content)
 			return
@@ -277,11 +280,11 @@ func Static(r *gin.RouterGroup, noRoute func(handlers ...gin.HandlerFunc)) {
 				c.File(localFile)
 				return
 			}
-			if content, _, exists := getFileContent(DefaultTheme, path.Join(DistDir, filename)); exists {
+			if content, _, exists, _ := getFileContent(DefaultTheme, path.Join(DistDir, filename)); exists {
 				c.Data(http.StatusOK, mimeType, content)
 				return
 			}
-			if content, _, exists := getFileContent("__admin__", path.Join(DistDir, filename)); exists {
+			if content, _, exists, _ := getFileContent("__admin__", path.Join(DistDir, filename)); exists {
 				c.Data(http.StatusOK, mimeType, content)
 				return
 			}
@@ -304,8 +307,9 @@ func Static(r *gin.RouterGroup, noRoute func(handlers ...gin.HandlerFunc)) {
 		// c.Param("path") 包含了开头的 /，getFileContent 会处理
 		filePath := c.Param("path")
 
-		content, mimeType, exists := getFileContent(themeID, filePath)
+		content, mimeType, exists, generated := getFileContent(themeID, filePath)
 		if exists {
+			setStaticAssetCacheHeader(c, generated)
 			c.Data(http.StatusOK, mimeType, content)
 			return
 		}
@@ -322,26 +326,34 @@ func Static(r *gin.RouterGroup, noRoute func(handlers ...gin.HandlerFunc)) {
 		}
 		reqPath := c.Request.URL.Path
 
+		// The same root URL can select different dist sources by Referer.
+		// Keep shared/browser caches from reusing the other frontend variant.
+		c.Writer.Header().Add("Vary", "Referer")
+
 		// SPA 静态资源回退
 		distPath := path.Join(DistDir, reqPath)
 		isAdminAsset := strings.HasPrefix(reqPath, "/admin") || adminAssetRequest(c.Request)
 
 		// 静态资源优先按来源匹配：Admin 发起的请求优先查 __admin__，否则优先查 Lite。
 		if isAdminAsset {
-			if content, mimeType, exists := getFileContent("__admin__", distPath); exists {
+			if content, mimeType, exists, generated := getFileContent("__admin__", distPath); exists {
+				setStaticAssetCacheHeader(c, generated)
 				c.Data(http.StatusOK, mimeType, content)
 				return
 			}
-			if content, mimeType, exists := getFileContent(DefaultTheme, distPath); exists {
+			if content, mimeType, exists, generated := getFileContent(DefaultTheme, distPath); exists {
+				setStaticAssetCacheHeader(c, generated)
 				c.Data(http.StatusOK, mimeType, content)
 				return
 			}
 		} else {
-			if content, mimeType, exists := getFileContent(DefaultTheme, distPath); exists {
+			if content, mimeType, exists, generated := getFileContent(DefaultTheme, distPath); exists {
+				setStaticAssetCacheHeader(c, generated)
 				c.Data(http.StatusOK, mimeType, content)
 				return
 			}
-			if content, mimeType, exists := getFileContent("__admin__", distPath); exists {
+			if content, mimeType, exists, generated := getFileContent("__admin__", distPath); exists {
+				setStaticAssetCacheHeader(c, generated)
 				c.Data(http.StatusOK, mimeType, content)
 				return
 			}

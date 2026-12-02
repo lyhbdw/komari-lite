@@ -7,15 +7,19 @@ on:
   workflow_dispatch:
 
 jobs:
+  ci-gate:
+    uses: ./.github/workflows/ci-gate.yml
+
   build-binaries:
+    needs: ci-gate
     runs-on: ubuntu-latest
 
     steps:
       - name: Checkout code
         uses: actions/checkout@v4
 
-      - name: Clone and build frontend
-        uses: ./.github/actions/build-frontend
+      - name: Restore frontend artifact
+        uses: ./.github/actions/restore-frontend
 
       - name: Set up Go
         uses: actions/setup-go@v5
