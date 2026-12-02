@@ -32,7 +32,12 @@ var (
 	TrustedReleaseKeyID     = defaultTrustedReleaseKeyID
 )
 
-const maxReleaseManifestBytes = 4096
+const (
+	maxReleaseManifestBytes = 4096
+	// maxSignedUpdateDuration bounds the sequential mirror chain while preserving
+	// the existing per-manifest and per-binary timeout windows.
+	maxSignedUpdateDuration = 15 * time.Minute
+)
 
 func releaseTrustConfigured() bool {
 	pub, err := base64.StdEncoding.DecodeString(TrustedReleasePublicKey)
@@ -42,6 +47,18 @@ func releaseTrustConfigured() bool {
 // installSignedUpdate is the only production path to smoke testing/replacing a
 // downloaded candidate. Both authentication and the streamed hash precede exec.
 func installSignedUpdate(candidates []string, targetVersion, asset, expectedSHA, exePath string) error {
+	ctx, cancel := context.WithTimeout(context.Background(), maxSignedUpdateDuration)
+	defer cancel()
+	return installSignedUpdateWithContext(ctx, candidates, targetVersion, asset, expectedSHA, exePath)
+}
+
+func installSignedUpdateWithContext(ctx context.Context, candidates []string, targetVersion, asset, expectedSHA, exePath string) error {
+	if ctx == nil {
+		return fmt.Errorf("update context is required")
+	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	if !releaseTrustConfigured() {
 		return fmt.Errorf("release trust key not configured; refusing update")
 	}
@@ -54,7 +71,10 @@ func installSignedUpdate(candidates []string, targetVersion, asset, expectedSHA,
 	}
 	var lastErr error
 	for _, candidate := range candidates {
-		manifest, err := fetchReleaseManifest(candidate+".sig.json", targetVersion, asset)
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		manifest, err := fetchReleaseManifestWithContext(ctx, candidate+".sig.json", targetVersion, asset)
 		if err != nil {
 			lastErr = err
 			continue
@@ -63,13 +83,18 @@ func installSignedUpdate(candidates []string, targetVersion, asset, expectedSHA,
 			lastErr = fmt.Errorf("event SHA256 differs from signed release")
 			continue
 		}
-		path, err := downloadBinary(candidate, filepath.Dir(exePath), manifest.SHA256)
+		path, err := downloadBinaryWithContext(ctx, candidate, filepath.Dir(exePath), manifest.SHA256)
 		if err != nil {
 			lastErr = err
 			continue
 		}
 		// The candidate and its manifest may come from any mirror; trust only pins.
-		err = smokeTestBinary(path)
+		if err = ctx.Err(); err == nil {
+			err = smokeTestBinaryWithContext(ctx, path)
+		}
+		if err == nil {
+			err = ctx.Err()
+		}
 		if err == nil {
 			err = os.Rename(path, exePath)
 		}
@@ -86,8 +111,12 @@ func installSignedUpdate(candidates []string, targetVersion, asset, expectedSHA,
 }
 
 func fetchReleaseManifest(url, targetVersion, asset string) (releasesign.Manifest, error) {
+	return fetchReleaseManifestWithContext(context.Background(), url, targetVersion, asset)
+}
+
+func fetchReleaseManifestWithContext(parent context.Context, url, targetVersion, asset string) (releasesign.Manifest, error) {
 	var manifest releasesign.Manifest
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	ctx, cancel := context.WithTimeout(parent, 30*time.Second)
 	defer cancel()
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 	if err != nil {

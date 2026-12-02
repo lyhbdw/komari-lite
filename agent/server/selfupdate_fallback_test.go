@@ -1,9 +1,13 @@
 package server
 
 import (
+	"context"
 	"crypto/ed25519"
+	"crypto/sha256"
 	"encoding/base64"
+	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -12,10 +16,89 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/lyhbdw/komari-lite/agent/internal/releasesign"
 	v2 "github.com/lyhbdw/komari-lite/agent/protocol/v2"
 )
+
+func TestSignedUpdateSharedDeadlineStopsLaterCandidates(t *testing.T) {
+	private := ed25519.NewKeyFromSeed(make([]byte, 32))
+	oldPub, oldID := TrustedReleasePublicKey, TrustedReleaseKeyID
+	TrustedReleasePublicKey = base64.StdEncoding.EncodeToString(private.Public().(ed25519.PublicKey))
+	TrustedReleaseKeyID = "test"
+	defer func() { TrustedReleasePublicKey, TrustedReleaseKeyID = oldPub, oldID }()
+
+	var manifestRequests atomic.Int32
+	controller := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		manifestRequests.Add(1)
+		select {
+		case <-r.Context().Done():
+			return
+		case <-time.After(time.Second):
+			w.WriteHeader(http.StatusGatewayTimeout)
+		}
+	}))
+	defer controller.Close()
+
+	ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
+	defer cancel()
+	started := time.Now()
+	err := installSignedUpdateWithContext(ctx, []string{controller.URL + "/first", controller.URL + "/second"}, "9.0.0", assetName(), "", filepath.Join(t.TempDir(), "agent"))
+	if !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("update error = %v, want shared context deadline", err)
+	}
+	if elapsed := time.Since(started); elapsed > 500*time.Millisecond {
+		t.Fatalf("expired update budget took %s, want under 500ms", elapsed)
+	}
+	if got := manifestRequests.Load(); got != 1 {
+		t.Fatalf("manifest requests = %d, want no later candidate after shared deadline", got)
+	}
+}
+
+func TestSignedUpdateSharedDeadlineStopsSlowSmokeTest(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("POSIX fixture")
+	}
+	private := ed25519.NewKeyFromSeed(make([]byte, 32))
+	oldPub, oldID := TrustedReleasePublicKey, TrustedReleaseKeyID
+	TrustedReleasePublicKey = base64.StdEncoding.EncodeToString(private.Public().(ed25519.PublicKey))
+	TrustedReleaseKeyID = "test"
+	defer func() { TrustedReleasePublicKey, TrustedReleaseKeyID = oldPub, oldID }()
+
+	binary := []byte("#!/bin/sh\nexec sleep 1\n")
+	hash := sha256.Sum256(binary)
+	manifest := releasesign.Manifest{Version: "9.0.0", Asset: assetName(), SHA256: hex.EncodeToString(hash[:]), KeyID: "test"}
+	manifest.Signature = base64.StdEncoding.EncodeToString(ed25519.Sign(private, manifest.Canonical()))
+	controller := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasSuffix(r.URL.Path, ".sig.json") {
+			_ = json.NewEncoder(w).Encode(manifest)
+			return
+		}
+		_, _ = w.Write(binary)
+	}))
+	defer controller.Close()
+
+	exe := filepath.Join(t.TempDir(), "agent")
+	original := []byte("old")
+	if err := os.WriteFile(exe, original, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
+	defer cancel()
+	started := time.Now()
+	err := installSignedUpdateWithContext(ctx, []string{controller.URL + "/valid"}, "9.0.0", assetName(), "", exe)
+	if !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("update error = %v, want shared context deadline during smoke test", err)
+	}
+	if elapsed := time.Since(started); elapsed > 500*time.Millisecond {
+		t.Fatalf("expired smoke-test budget took %s, want under 500ms", elapsed)
+	}
+	got, readErr := os.ReadFile(exe)
+	if readErr != nil || string(got) != string(original) {
+		t.Fatalf("original executable changed: %q, %v", got, readErr)
+	}
+}
 
 func TestSignedUpdateFallsBackWithoutTrustingMirrorKey(t *testing.T) {
 	if runtime.GOOS == "windows" {
