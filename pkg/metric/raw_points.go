@@ -15,6 +15,9 @@ const (
 	// slice. The rest of rawMemoryRetention is losslessly byte-encoded.
 	directRawRetention = time.Minute
 	rawMemoryRetention = 10 * time.Minute
+	// compressedRawSampleIndexStride bounds how much compressed data a narrow
+	// raw query must decode before reaching its start timestamp.
+	compressedRawSampleIndexStride = 128
 )
 
 type rawSeriesKey struct {
@@ -32,10 +35,18 @@ type rawSample struct {
 // compressedRawSamples stores older raw samples without aggregating them.
 // Timestamps and label ids use varints; values remain IEEE-754 bits so the
 // raw API can return the original samples exactly.
+type rawSampleCheckpoint struct {
+	timestamp int64
+	offset    int
+	index     int
+	previous  int64
+}
+
 type compressedRawSamples struct {
-	data      []byte
-	count     int
-	lastStamp int64
+	data        []byte
+	checkpoints []rawSampleCheckpoint
+	count       int
+	lastStamp   int64
 }
 
 type rawSampleDecoder struct {
@@ -48,6 +59,26 @@ type rawSampleDecoder struct {
 
 func newRawSampleDecoder(samples compressedRawSamples) rawSampleDecoder {
 	return rawSampleDecoder{data: samples.data, count: samples.count}
+}
+
+// newRawSampleDecoderAtOrAfter starts from the nearest checkpoint at or before
+// timestamp. The caller filters samples before timestamp from the decoded block.
+func newRawSampleDecoderAtOrAfter(samples compressedRawSamples, timestamp int64) rawSampleDecoder {
+	decoder := newRawSampleDecoder(samples)
+	if len(samples.checkpoints) == 0 {
+		return decoder
+	}
+	checkpointIndex := sort.Search(len(samples.checkpoints), func(i int) bool {
+		return samples.checkpoints[i].timestamp > timestamp
+	}) - 1
+	if checkpointIndex < 0 {
+		checkpointIndex = 0
+	}
+	checkpoint := samples.checkpoints[checkpointIndex]
+	decoder.offset = checkpoint.offset
+	decoder.index = checkpoint.index
+	decoder.previous = checkpoint.previous
+	return decoder
 }
 
 func (d *rawSampleDecoder) next() (rawSample, bool) {
@@ -78,6 +109,14 @@ func newCompressedRawSamples(capacity int) compressedRawSamples {
 }
 
 func (c *compressedRawSamples) appendSample(sample rawSample) {
+	if c.count%compressedRawSampleIndexStride == 0 {
+		c.checkpoints = append(c.checkpoints, rawSampleCheckpoint{
+			timestamp: sample.timestamp,
+			offset:    len(c.data),
+			index:     c.count,
+			previous:  c.lastStamp,
+		})
+	}
 	if c.count == 0 {
 		c.data = appendVarint(c.data, sample.timestamp)
 	} else {
@@ -324,7 +363,7 @@ func (s *Store) queryRawPointsBatch(ctx context.Context, query BatchQuery) (map[
 		metricPoints := matched[key.metricName]
 		metricPoints.grow(additional)
 		if series.compressed.count > 0 && start <= series.compressed.lastStamp && end >= series.compressed.firstStamp() {
-			decoder := newRawSampleDecoder(series.compressed)
+			decoder := newRawSampleDecoderAtOrAfter(series.compressed, start)
 			for sample, more := decoder.next(); more; sample, more = decoder.next() {
 				if sample.timestamp < start {
 					continue
@@ -410,7 +449,7 @@ func (s *Store) rawEntityIDs(ctx context.Context, query Query) ([]string, error)
 		}
 		found := false
 		if series.compressed.count > 0 && start <= series.compressed.lastStamp && end >= series.compressed.firstStamp() {
-			decoder := newRawSampleDecoder(series.compressed)
+			decoder := newRawSampleDecoderAtOrAfter(series.compressed, start)
 			for sample, more := decoder.next(); more; sample, more = decoder.next() {
 				if sample.timestamp < start {
 					continue
