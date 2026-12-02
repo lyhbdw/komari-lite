@@ -3,6 +3,7 @@ package server
 import (
 	"bytes"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -30,24 +31,32 @@ func TestConnectedWebSocketBoundsMessages(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			payload := bytes.Repeat([]byte("x"), tc.size)
 			upgrader := websocket.Upgrader{EnableCompression: tc.compressed, WriteBufferSize: 1024}
+			handlerResult := make(chan error, 1)
 			controller := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				var sendErr error
+				defer func() { handlerResult <- sendErr }()
 				conn, err := upgrader.Upgrade(w, r, nil)
 				if err != nil {
-					t.Errorf("upgrade: %v", err)
+					sendErr = fmt.Errorf("upgrade: %w", err)
 					return
 				}
 				defer conn.Close()
+				if err := conn.SetWriteDeadline(time.Now().Add(2 * time.Second)); err != nil {
+					sendErr = fmt.Errorf("write deadline: %w", err)
+					return
+				}
 				writer, err := conn.NextWriter(websocket.TextMessage)
 				if err != nil {
-					t.Errorf("writer: %v", err)
+					sendErr = fmt.Errorf("writer: %w", err)
 					return
 				}
 				if _, err := writer.Write(payload); err != nil {
-					t.Errorf("write: %v", err)
+					sendErr = fmt.Errorf("write: %w", err)
 					return
 				}
 				if err := writer.Close(); err != nil {
-					t.Errorf("close writer: %v", err)
+					sendErr = fmt.Errorf("close writer: %w", err)
+					return
 				}
 				_ = conn.SetReadDeadline(time.Now().Add(2 * time.Second))
 				_, _, _ = conn.ReadMessage()
@@ -60,7 +69,20 @@ func TestConnectedWebSocketBoundsMessages(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			defer conn.Close()
+			limitRejected := false
+			defer func() {
+				_ = conn.Close()
+				// httptest.Server.Close does not join hijacked WebSocket handlers.
+				// An overflow rejection can close the peer before its final write.
+				select {
+				case sendErr := <-handlerResult:
+					if sendErr != nil && !limitRejected {
+						t.Errorf("server send: %v", sendErr)
+					}
+				case <-time.After(3 * time.Second):
+					t.Error("WebSocket handler did not finish after client close")
+				}
+			}()
 			_ = conn.SetReadDeadline(time.Now().Add(2 * time.Second))
 			_, got, err := conn.ReadMessage()
 			if tc.wantLimit {
@@ -70,6 +92,7 @@ func TestConnectedWebSocketBoundsMessages(t *testing.T) {
 				if len(got) != 0 {
 					t.Fatalf("overflow exposed %d partial bytes", len(got))
 				}
+				limitRejected = true
 			} else if err != nil || !bytes.Equal(got, payload) {
 				t.Fatalf("exact boundary: received %d bytes, err=%v", len(got), err)
 			}
