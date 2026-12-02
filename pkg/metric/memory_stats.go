@@ -74,6 +74,12 @@ const (
 	// estimatedRawSeriesOverhead covers the map entry, tags string and the
 	// label interning slices for one series.
 	estimatedRawSeriesOverhead = 200
+	// estimatedRawSeriesIndexEntryBytes covers one secondary-index entry.
+	estimatedRawSeriesIndexEntryBytes = 40
+	// estimatedRawSeriesIndexGroupBytes covers one metric/entity index bucket.
+	estimatedRawSeriesIndexGroupBytes = 64
+	// estimatedRawSeriesIndexBaseBytes covers the secondary-index map header.
+	estimatedRawSeriesIndexBaseBytes = 64
 	// estimatedHotBucketBytes is the fixed part of one rollupBucket:
 	// nine numeric fields plus four string headers and the digest pointer.
 	estimatedHotBucketBytes = 144
@@ -113,6 +119,11 @@ func (s *Store) MemoryStats() MemoryStats {
 		stats.EstimatedRawBytes += estimatedRawSeriesOverhead
 		stats.EstimatedRawBytes += int64(len(series.samples)) * estimatedRawSampleBytes
 		stats.EstimatedRawBytes += int64(series.compressed.count) * estimatedCompressedSampleBytes
+	}
+	if s.rawSeriesByMetricEntity != nil {
+		stats.EstimatedRawBytes += estimatedRawSeriesIndexBaseBytes
+		stats.EstimatedRawBytes += int64(stats.RawSeries) * estimatedRawSeriesIndexEntryBytes
+		stats.EstimatedRawBytes += int64(len(s.rawSeriesByMetricEntity)) * estimatedRawSeriesIndexGroupBytes
 	}
 	s.rawMu.RUnlock()
 
