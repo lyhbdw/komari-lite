@@ -139,6 +139,88 @@ func TestCompressedRawSamplesRoundTripExactly(t *testing.T) {
 	}
 }
 
+func TestCompressedRawDecoderSeeksToWindowStart(t *testing.T) {
+	const sampleCount = 4096
+	const firstWanted = 3333
+	const lastWanted = 3340
+	base := int64(1_000_000)
+	samples := make([]rawSample, sampleCount)
+	for i := range samples {
+		samples[i] = rawSample{timestamp: base + int64(i)*10, value: float64(i)}
+	}
+	compressed := newCompressedRawSamples(sampleCount * 10)
+	compressed.append(samples)
+
+	decoder := newRawSampleDecoderAtOrAfter(compressed, base+int64(firstWanted)*10)
+	if decoder.index < firstWanted-compressedRawSampleIndexStride+1 || decoder.index > firstWanted {
+		t.Fatalf("decoder starts at sample %d, want within %d samples of target %d", decoder.index, compressedRawSampleIndexStride, firstWanted)
+	}
+	var got []int
+	for sample, more := decoder.next(); more; sample, more = decoder.next() {
+		if sample.timestamp > base+int64(lastWanted)*10 {
+			break
+		}
+		if sample.timestamp >= base+int64(firstWanted)*10 {
+			got = append(got, int(sample.value))
+		}
+	}
+	if len(got) != lastWanted-firstWanted+1 || got[0] != firstWanted || got[len(got)-1] != lastWanted {
+		t.Fatalf("decoded window = %v, want samples %d..%d", got, firstWanted, lastWanted)
+	}
+}
+
+func TestCompressedRawIndexSurvivesMutations(t *testing.T) {
+	base := time.Now().UTC().Add(-8 * time.Minute).UnixMilli()
+	series := &rawSeries{
+		tagsJSON:    "{}",
+		labelIDs:    map[string]uint32{"a": 0, "b": 1, "unused": 2},
+		labelHashes: []string{"a", "b", "unused"},
+		labelsJSON:  []string{`{"source":"a"}`, `{"source":"b"}`, `{"source":"unused"}`},
+	}
+	samples := make([]rawSample, 512)
+	for i := range samples {
+		samples[i] = rawSample{timestamp: base + int64(i*10), value: float64(i), labelID: uint32(i % 2)}
+	}
+	series.compressed.append(samples)
+	series.compressed.append([]rawSample{
+		{timestamp: base + 2000, value: 20000, labelID: 0},
+		{timestamp: base + 6000, value: 60000, labelID: 1},
+	})
+	if old, replaced := series.replaceCompressed(rawSample{timestamp: base + 3000, value: 30000, labelID: 1}); !replaced || old.value != 300 {
+		t.Fatalf("replacement = %#v, %v; want previous value 300", old, replaced)
+	}
+	if deleted := pruneCompressedRawSamples(&series.compressed, base+1800); deleted != 180 {
+		t.Fatalf("pruned %d samples, want 180", deleted)
+	}
+	compactRawLabels(series)
+	if len(series.labelsJSON) != 2 || len(series.compressed.checkpoints) < 2 {
+		t.Fatalf("compacted labels/index = %d/%d, want two labels and multiple checkpoints", len(series.labelsJSON), len(series.compressed.checkpoints))
+	}
+
+	key := rawSeriesKey{metricName: "raw-index-mutations", entityID: "node", tagsHash: emptyLabelsHash}
+	store := &Store{raw: map[rawSeriesKey]*rawSeries{key: series}}
+	start := time.UnixMilli(base + 4500)
+	end := time.UnixMilli(base + 4570)
+	decoder := newRawSampleDecoderAtOrAfter(series.compressed, start.UnixMilli())
+	if decoder.index <= 0 || decoder.index > 450-180 || (450-180)-decoder.index >= compressedRawSampleIndexStride {
+		t.Fatalf("post-mutation decoder starts at sample %d, want near target offset %d", decoder.index, 450-180)
+	}
+	result, err := store.queryRawPointsBatch(context.Background(), BatchQuery{
+		MetricNames: []string{"raw-index-mutations"}, EntityIDs: []string{"node"}, Start: start, End: end,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	points := result["raw-index-mutations"]
+	if len(points) != 8 || points[0].Value != 450 || points[7].Value != 457 {
+		t.Fatalf("post-mutation narrow query = %#v, want samples 450..457", points)
+	}
+	ids, err := store.rawEntityIDs(context.Background(), Query{MetricName: "raw-index-mutations", Start: start, End: end})
+	if err != nil || len(ids) != 1 || ids[0] != "node" {
+		t.Fatalf("post-mutation entity IDs = %#v, %v; want [node]", ids, err)
+	}
+}
+
 func TestCompressedRawSamplesMergeInsertionAndReplacement(t *testing.T) {
 	base := time.Now().UTC().Add(-5 * time.Minute).UnixMilli()
 	var compressed compressedRawSamples
