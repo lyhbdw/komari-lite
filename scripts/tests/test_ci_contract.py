@@ -115,10 +115,9 @@ class WorkflowContractTests(unittest.TestCase):
         data = self.parsed("ci-gate.yml")
         triggers = data.get(True, data.get("on", {}))
         self.assertIn("pull_request", triggers)
-        self.assertIn("push", triggers)
         self.assertIn("workflow_call", triggers)
+        self.assertNotIn("push", triggers)
         self.assertEqual(triggers["pull_request"]["branches"], ["main", "dev"])
-        self.assertEqual(triggers["push"]["branches"], ["main", "dev"])
 
     def test_gate_tests_root_and_agent_modules(self):
         text = self.read("ci-gate.yml")
@@ -190,7 +189,7 @@ class WorkflowContractTests(unittest.TestCase):
         restore = next(i for i, s in enumerate(steps) if s.get("uses") == "./.github/actions/restore-frontend")
         test = next(i for i, s in enumerate(steps) if s.get("run", "").startswith("go test"))
         self.assertLess(restore, test)
-        self.assertEqual(steps[restore]["with"]["artifact-name"], "ci-frontend")
+        self.assertEqual(steps[restore]["with"]["artifact-name"], "komari-frontend")
         build = next(s for s in data["jobs"]["frontend"]["steps"] if s.get("uses") == "./.github/actions/build-frontend")
         self.assertEqual(build["with"]["artifact-name"], steps[restore]["with"]["artifact-name"])
 
@@ -207,11 +206,10 @@ class WorkflowContractTests(unittest.TestCase):
         self.assertTrue(binary_names)
         self.assertEqual(upload["with"]["path"], template + "*")
         gate = self.parsed("ci-gate.yml")
-        frontend_names = {
-            step["with"]["artifact-name"]
-            for job in (gate["jobs"]["frontend"], data["jobs"]["build-frontend"])
-            for step in job["steps"] if step.get("uses") == "./.github/actions/build-frontend"
-        }
+        build = next(s for s in gate["jobs"]["frontend"]["steps"] if s.get("uses") == "./.github/actions/build-frontend")
+        frontend_names = {build["with"]["artifact-name"]}
+        self.assertNotIn("build-frontend", data["jobs"], "snapshot must reuse the CI frontend artifact")
+        self.assertIn("ci-gate", self.job_needs(data, "build-and-attach-binaries"))
         downloads = [
             step for step in data["jobs"]["publish-snapshot-release"]["steps"]
             if step.get("uses") == "actions/download-artifact@v4"
@@ -226,6 +224,43 @@ class WorkflowContractTests(unittest.TestCase):
         self.assertEqual(selected, binary_names, "snapshot release must exclude frontend artifacts")
         self.assertEqual(settings["path"], "artifacts")
         self.assertIs(settings["merge-multiple"], True)
+
+    def test_publish_workflows_reuse_ci_frontend_artifact(self):
+        restore_action = (REPO / ".github/actions/restore-frontend/action.yml").read_text()
+        self.assertIn("default: komari-frontend", restore_action)
+        for filename, binary_job in (
+            ("release.yml", "build-and-attach-binaries"),
+            ("snapshot.yml", "build-and-attach-binaries"),
+            ("release-docker.yml", "build-docker-binaries"),
+            ("docker-publish.yml", "build-docker-binaries"),
+        ):
+            data = self.parsed(filename)
+            with self.subTest(workflow=filename):
+                self.assertNotIn("build-frontend", data["jobs"])
+                self.assertIn("ci-gate", self.job_needs(data, binary_job))
+                steps = data["jobs"][binary_job]["steps"]
+                restore = next(s for s in steps if s.get("uses") == "./.github/actions/restore-frontend")
+                self.assertEqual(restore.get("with", {}).get("artifact-name", "komari-frontend"), "komari-frontend")
+
+    def test_main_and_dev_pushes_run_one_gate_and_reuse_its_frontend(self):
+        gate = self.parsed("ci-gate.yml")
+        gate_triggers = gate.get(True, gate.get("on", {}))
+        self.assertNotIn("push", gate_triggers)
+
+        snapshot = self.parsed("snapshot.yml")
+        snapshot_triggers = snapshot.get(True, snapshot.get("on", {}))
+        self.assertEqual(snapshot_triggers["push"]["branches"], ["main"])
+        self.assertEqual(snapshot["jobs"]["ci-gate"]["uses"], "./.github/workflows/ci-gate.yml")
+
+        development = self.parsed("development.yml")
+        development_triggers = development.get(True, development.get("on", {}))
+        self.assertEqual(development_triggers["push"]["branches"], ["dev"])
+        self.assertEqual(development["jobs"]["ci-gate"]["uses"], "./.github/workflows/ci-gate.yml")
+        build = development["jobs"]["build-binaries"]
+        self.assertEqual(self.job_needs(development, "build-binaries"), {"ci-gate"})
+        self.assertFalse(any(step.get("uses") == "./.github/actions/build-frontend" for step in build["steps"]))
+        restore = next(step for step in build["steps"] if step.get("uses") == "./.github/actions/restore-frontend")
+        self.assertEqual(restore.get("with", {}).get("artifact-name", "komari-frontend"), "komari-frontend")
 
     def test_release_and_snapshot_publish_paths_need_gate(self):
         expectations = {

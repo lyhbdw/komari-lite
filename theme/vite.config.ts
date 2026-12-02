@@ -98,6 +98,7 @@ export default defineConfig({
     host: '0.0.0.0',
   },
   build: {
+    manifest: true,
     chunkSizeWarningLimit: 600,
     rollupOptions: {
       onwarn(warning, defaultHandler) {
