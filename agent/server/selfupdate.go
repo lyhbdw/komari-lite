@@ -206,8 +206,11 @@ func performSelfUpdate(targetVersion, expectedSHA string) {
 
 // smokeTestBinary executes the candidate with bounded time and output.
 func smokeTestBinary(path string) error {
-	ctx := context.Background()
-	out, err := boundedexec.Run(ctx, 3*time.Second, 64<<10, path, "--help")
+	return smokeTestBinaryWithContext(context.Background(), path)
+}
+
+func smokeTestBinaryWithContext(parent context.Context, path string) error {
+	out, err := boundedexec.Run(parent, 3*time.Second, 64<<10, path, "--help")
 	if err != nil {
 		return fmt.Errorf("exit error: %w, output: %s", err, strings.TrimSpace(string(out)))
 	}
@@ -258,10 +261,14 @@ func validateSHA256(sum string) (string, error) {
 
 // downloadBinary streams into a same-directory staging file, never a binary-sized heap buffer.
 func downloadBinary(url, dir, expectedSHA string) (string, error) {
+	return downloadBinaryWithContext(context.Background(), url, dir, expectedSHA)
+}
+
+func downloadBinaryWithContext(parent context.Context, url, dir, expectedSHA string) (string, error) {
 	if _, err := validateSHA256(expectedSHA); err != nil {
 		return "", err
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
+	ctx, cancel := context.WithTimeout(parent, 5*time.Minute)
 	defer cancel()
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 	if err != nil {
