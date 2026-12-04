@@ -19,6 +19,7 @@ import {
 } from '@/utils/pingTaskOrder'
 import { cutPeakValues, interpolateNullsLinear } from '@/utils/recordHelper'
 import { getSharedRpc, RpcError } from '@/utils/rpc'
+import { telemetryEpoch } from '@/utils/telemetryScope'
 
 const props = defineProps<{
   uuid: string
@@ -171,6 +172,22 @@ let active = true
 
 // 任务选择
 const selectedTaskIds = ref<number[]>([])
+watch(telemetryEpoch, () => {
+  fetchRequestId++
+  requestController?.abort()
+  requestController = null
+  remoteData.value.length = 0
+  lossRecordsData.value.length = 0
+  tasks.value.length = 0
+  selectedTaskIds.value.length = 0
+  remoteData.value = []
+  lossRecordsData.value = []
+  tasks.value = []
+  selectedTaskIds.value = []
+  metricRpcSupported = null
+  loading.value = false
+  error.value = null
+}, { flush: 'sync' })
 const cutPeak = ref(false)
 const showDelay = ref(true)
 const showLoss = ref(true)
@@ -362,9 +379,15 @@ async function fetchRecords() {
     else {
       try {
         result = await fetchMetricRecords(uuid, hours, signal)
+        if (!active || signal.aborted || requestId !== fetchRequestId)
+          return
+
         metricRpcSupported = true
       }
       catch (err) {
+        if (!active || signal.aborted || requestId !== fetchRequestId)
+          return
+
         if (!isMethodNotFoundError(err))
           throw err
 

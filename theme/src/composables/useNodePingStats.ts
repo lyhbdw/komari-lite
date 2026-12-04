@@ -1,6 +1,5 @@
 import type { MaybeRefOrGetter } from 'vue'
 import type { PublicPingTaskOrderItem } from '@/utils/pingTaskOrder'
-import { useThrottleFn } from '@vueuse/core'
 import { computed, getCurrentInstance, onActivated, onDeactivated, onScopeDispose, ref, shallowRef, toValue, watch } from 'vue'
 import { useViewActivity } from '@/composables/useViewActivity'
 import {
@@ -8,6 +7,7 @@ import {
   sortTasksByPublicOrder,
 } from '@/utils/pingTaskOrder'
 import { getSharedRpc } from '@/utils/rpc'
+import { telemetryEpoch } from '@/utils/telemetryScope'
 
 interface NodePingHistoryPoint {
   time: string
@@ -51,6 +51,7 @@ interface SharedPingRecordsEntry {
   loading: ReturnType<typeof ref<boolean>>
   error: ReturnType<typeof ref<string | null>>
   promise: Promise<void> | null
+  controller: AbortController | null
   refreshTimer: ReturnType<typeof setInterval> | null
   subscribers: number
   lastFetchedAt: number
@@ -64,16 +65,27 @@ export interface NodePingPerTaskStat {
 }
 
 export const NODE_PING_BAR_COUNT = 10
-const CACHE_VERSION = 6
-const CACHE_KEY_PREFIX = 'komari-theme-lite:node-ping-stats'
 const FULL_LOSS_EPSILON = 1e-6
 const PING_RECORD_REFRESH_INTERVAL_MS = 60_000
 const sharedPingRecordsCache = new Map<number, SharedPingRecordsEntry>()
 
-interface TaskRecordSummary {
-  total: number
-  success: number
-}
+watch(telemetryEpoch, () => {
+  for (const entry of sharedPingRecordsCache.values()) {
+    entry.data.value = null
+    entry.lastFetchedAt = 0
+  }
+  for (const [hours, entry] of sharedPingRecordsCache) {
+    const previous = entry.controller
+    entry.controller = null
+    entry.promise = null
+    entry.loading.value = false
+    entry.error.value = null
+    previous?.abort()
+    stopSharedPingRecordsRefresh(entry)
+    if (entry.subscribers > 0)
+      startSharedPingRecordsRefresh(entry, hours)
+  }
+}, { flush: 'sync' })
 
 function createEmptyStats(): NodePingStatsState {
   return {
@@ -96,106 +108,13 @@ function isFiniteNumber(value: unknown): value is number {
   return typeof value === 'number' && Number.isFinite(value)
 }
 
-function summarizeTaskRecords(records: PingRecord[]): Map<number, TaskRecordSummary> {
-  const summaries = new Map<number, TaskRecordSummary>()
-
-  for (const record of records) {
-    const summary = summaries.get(record.task_id) ?? { total: 0, success: 0 }
-    summary.total += 1
-    if (record.value >= 0) {
-      summary.success += 1
-    }
-    summaries.set(record.task_id, summary)
-  }
-
-  return summaries
-}
-
-function getIncludedTaskIds(records: PingRecord[]): Set<number> {
-  const recordSummaries = summarizeTaskRecords(records)
-
-  return new Set(
-    [...recordSummaries.entries()]
-      .filter(([, summary]) => summary.total > 0)
-      .map(([taskId]) => taskId),
-  )
-}
-
-function getCacheKey(uuid: string, hours: number): string {
-  return `${CACHE_KEY_PREFIX}:${uuid}:${hours}`
-}
-
-function isValidHistoryPoint(value: unknown): value is NodePingHistoryPoint {
-  if (!value || typeof value !== 'object')
-    return false
-
-  const point = value as Record<string, unknown>
-  const latency = point.latency
-  const loss = point.loss
-
-  return typeof point.time === 'string'
-    && (latency === null || typeof latency === 'number')
-    && (loss === null || typeof loss === 'number')
-}
-
-function isValidStatsState(value: unknown): value is NodePingStatsState {
-  if (!value || typeof value !== 'object')
-    return false
-
-  const state = value as Record<string, unknown>
-  return typeof state.avgLatency === 'number'
-    && typeof state.avgLoss === 'number'
-    && typeof state.avgVolatility === 'number'
-    && typeof state.hasData === 'boolean'
-    && Array.isArray(state.history)
-    && state.history.every(isValidHistoryPoint)
-    && Array.isArray(state.perTaskStats)
-}
-
-function readStatsCache(uuid: string, hours: number): NodePingStatsState | null {
-  if (typeof window === 'undefined')
-    return null
-
-  try {
-    const raw = window.localStorage.getItem(getCacheKey(uuid, hours))
-    if (!raw)
-      return null
-
-    const parsed = JSON.parse(raw) as { version?: number, stats?: unknown }
-    if (parsed.version !== CACHE_VERSION || !isValidStatsState(parsed.stats))
-      return null
-
-    return parsed.stats
-  }
-  catch {
-    return null
-  }
-}
-
-function writeStatsCache(uuid: string, hours: number, value: NodePingStatsState): void {
-  if (typeof window === 'undefined')
-    return
-
-  try {
-    window.localStorage.setItem(
-      getCacheKey(uuid, hours),
-      JSON.stringify({
-        version: CACHE_VERSION,
-        updatedAt: new Date().toISOString(),
-        stats: value,
-      }),
-    )
-  }
-  catch {
-  }
-}
-
 function createSharedPingRecordsEntry(): SharedPingRecordsEntry {
   return {
     data: shallowRef<SharedPingRecordsState | null>(null),
     loading: ref(false),
     error: ref<string | null>(null),
     promise: null,
+    controller: null,
     refreshTimer: null,
     subscribers: 0,
     lastFetchedAt: 0,
@@ -238,6 +157,10 @@ async function loadSharedPingRecords(entry: SharedPingRecordsEntry, hours: numbe
     return entry.promise
 
   const rpc = getSharedRpc()
+  const epoch = telemetryEpoch.value
+  const request = new AbortController()
+  entry.controller = request
+  const current = () => epoch === telemetryEpoch.value && entry.controller === request
   entry.loading.value = true
   entry.error.value = null
 
@@ -248,11 +171,13 @@ async function loadSharedPingRecords(entry: SharedPingRecordsEntry, hours: numbe
           type: 'ping',
           // 新版 getRecords 可能只返回近期可用样本，hours 仅作为服务端查询窗口。
           hours,
-        }),
+        }, request.signal),
         // getRecords 的 tasks 不一定带 weight；用 getPublicPingTasks 对齐后台拖拽顺序
-        rpc.getClient().call<PublicPingTaskOrderItem[]>('public:getPublicPingTasks').catch(() => []),
+        rpc.getClient().call<PublicPingTaskOrderItem[]>('public:getPublicPingTasks', undefined, request.signal).catch(() => []),
       ])
 
+      if (!current())
+        return
       const publicTaskList = Array.isArray(publicTasks) ? publicTasks : []
       const recordTasks = result?.tasks ?? []
       const orderedTasks = publicTaskList.length
@@ -271,12 +196,17 @@ async function loadSharedPingRecords(entry: SharedPingRecordsEntry, hours: numbe
       entry.lastFetchedAt = Date.now()
     }
     catch (err) {
+      if (!current())
+        return
       entry.error.value = err instanceof Error ? err.message : '获取 Ping 历史失败'
       throw err
     }
     finally {
-      entry.loading.value = false
-      entry.promise = null
+      if (current()) {
+        entry.loading.value = false
+        entry.promise = null
+        entry.controller = null
+      }
     }
   })()
 
@@ -379,16 +309,13 @@ function getPercentile(values: number[], percentile: number): number | null {
 }
 
 function buildStats(records: PingRecord[], tasks: PingTaskInfo[]): NodePingStatsState {
-  const includedTaskIds = getIncludedTaskIds(records)
-
-  if (!includedTaskIds.size)
+  if (!records.length)
     return createEmptyStats()
 
-  const filteredRecords = records.filter(record => includedTaskIds.has(record.task_id))
-  const history = buildPingHistory(filteredRecords)
+  const history = buildPingHistory(records)
   const taskRecords = new Map<number, PingRecord[]>()
 
-  for (const record of filteredRecords) {
+  for (const record of records) {
     const currentRecords = taskRecords.get(record.task_id) ?? []
     currentRecords.push(record)
     taskRecords.set(record.task_id, currentRecords)
@@ -462,6 +389,10 @@ export function useNodePingStats(
 ) {
   const loading = ref(false)
   const error = ref<string | null>(null)
+  watch(telemetryEpoch, () => {
+    loading.value = false
+    error.value = null
+  }, { flush: 'sync' })
   const viewActive = useViewActivity()
   const active = ref(true)
   if (getCurrentInstance()) {
@@ -513,7 +444,7 @@ export function useNodePingStats(
     const entry = getSharedPingRecordsEntry(hours)
     const state = entry.data.value
     if (!state)
-      return readStatsCache(nodeUuid, hours) ?? createEmptyStats()
+      return createEmptyStats()
 
     const records = state.recordsByClient.get(nodeUuid) ?? []
     return records.length ? buildStats(records, state.tasks) : createEmptyStats()
@@ -523,6 +454,7 @@ export function useNodePingStats(
   watch(
     resolved,
     async (next, _previous, onCleanup) => {
+      const epoch = telemetryEpoch.value
       let cancelled = false
       onCleanup(() => {
         cancelled = true
@@ -555,11 +487,11 @@ export function useNodePingStats(
         await loadSharedPingRecords(entry, hours)
       }
       catch (err) {
-        if (!cancelled && shouldShowLoading)
+        if (!cancelled && epoch === telemetryEpoch.value && shouldShowLoading)
           error.value = err instanceof Error ? err.message : '获取 Ping 历史失败'
       }
       finally {
-        if (!cancelled)
+        if (!cancelled && epoch === telemetryEpoch.value)
           loading.value = false
       }
     },
@@ -567,24 +499,6 @@ export function useNodePingStats(
   )
 
   const perTaskStats = computed<NodePingPerTaskStat[]>(() => stats.value.perTaskStats)
-
-  // 共享记录会定时刷新，节流回写 localStorage，避免多节点同时重算时密集写盘。
-  const persistStats = useThrottleFn(
-    (nodeUuid: string, hours: number, value: NodePingStatsState) => {
-      writeStatsCache(nodeUuid, hours, value)
-    },
-    PING_RECORD_REFRESH_INTERVAL_MS,
-    true,
-    true,
-  )
-
-  watch(stats, (value) => {
-    if (!value.hasData)
-      return
-    const { uuid: nodeUuid, hours, enabled } = resolved.value
-    if (enabled && nodeUuid.trim())
-      persistStats(nodeUuid, hours, value)
-  })
 
   return {
     stats,
