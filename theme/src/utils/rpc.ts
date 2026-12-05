@@ -4,6 +4,7 @@
  */
 
 import { scheduleHistory } from './historyRequests'
+import { getTelemetrySignal, invalidateTelemetry, isTelemetryRejection, telemetryEpoch } from './telemetryScope'
 
 // ==================== 类型定义 ====================
 
@@ -42,6 +43,16 @@ const WS_PROTOCOL_PREFIX = 'ws://'
 const WSS_PROTOCOL_PREFIX = 'wss://'
 const DEFAULT_RPC_API_BASE = '/api'
 const DEFAULT_RPC_ENDPOINT = `${DEFAULT_RPC_API_BASE}/rpc2`
+const TELEMETRY_METHODS = new Set([
+  'rpc.ping',
+  'common:getNodes',
+  'common:getNodesLatestStatus',
+  'common:getNodeRecentStatus',
+  'common:getRecords',
+  'public:queryMetrics',
+  'public:getPingMetricStats',
+  'public:getPublicPingTasks',
+])
 
 function normalizeHttpBaseUrl(baseUrl: string): string {
   const trimmedBaseUrl = baseUrl.trim()
@@ -209,6 +220,8 @@ export interface StatusRecord {
 export class RpcError extends Error {
   code: number
   data?: unknown
+  /** Cache epoch in which this refusal was observed, including its own boundary. */
+  telemetryEpoch?: number
 
   constructor(code: number, message: string, data?: unknown) {
     super(message)
@@ -246,12 +259,12 @@ class RpcClient {
   private pendingRequests: Map<number | string, {
     resolve: (value: unknown) => void
     reject: (reason: unknown) => void
-    timer: ReturnType<typeof setTimeout>
   }> = new Map()
 
   private requestId = 0
   /** WebSocket 连接 Promise（用于等待正在进行的连接） */
   private wsConnectPromise: Promise<void> | null = null
+  private cancelWsConnect: (() => void) | null = null
   private manualCloseRequested = false
   private wsCloseListeners: Set<(info: RpcWebSocketCloseInfo) => void> = new Set()
   private wsErrorListeners: Set<(info: RpcWebSocketErrorInfo) => void> = new Set()
@@ -264,11 +277,7 @@ class RpcClient {
   }
 
   private rejectPendingRequests(error: RpcError): void {
-    this.pendingRequests.forEach((pending, id) => {
-      clearTimeout(pending.timer)
-      pending.reject(error)
-      this.pendingRequests.delete(id)
-    })
+    this.pendingRequests.forEach(pending => pending.reject(error))
   }
 
   private notifyWebSocketClose(info: RpcWebSocketCloseInfo): void {
@@ -309,7 +318,8 @@ class RpcClient {
       })
 
       if (!response.ok) {
-        throw new RpcError(response.status, `HTTP error: ${response.status}`)
+        const body = await response.json().catch(() => null)
+        throw new RpcError(response.status, typeof body?.message === 'string' ? body.message : `HTTP error: ${response.status}`)
       }
 
       const data: JsonRpcResponse<T> = await response.json()
@@ -345,12 +355,14 @@ class RpcClient {
     }
 
     // 创建新连接
-    this.wsConnectPromise = this.initWebSocket()
+    const connection = this.initWebSocket()
+    this.wsConnectPromise = connection
     try {
-      await this.wsConnectPromise
+      await connection
     }
     finally {
-      this.wsConnectPromise = null
+      if (this.wsConnectPromise === connection)
+        this.wsConnectPromise = null
     }
   }
 
@@ -372,7 +384,12 @@ class RpcClient {
         if (connectTimeoutId) {
           clearTimeout(connectTimeoutId)
         }
+        if (this.cancelWsConnect === cancel)
+          this.cancelWsConnect = null
         callback()
+      }
+      function cancel() {
+        settle(() => reject(new RpcError(-32000, 'WebSocket closed by client')))
       }
 
       // 关闭现有连接（如果有）
@@ -399,6 +416,7 @@ class RpcClient {
       }
 
       this.ws = socket
+      this.cancelWsConnect = cancel
 
       connectTimeoutId = setTimeout(() => {
         if (this.ws === socket && socket.readyState !== WebSocket.OPEN) {
@@ -413,7 +431,6 @@ class RpcClient {
 
       socket.onopen = () => {
         if (this.ws !== socket) {
-          this.manualCloseRequested = true
           socket.close()
           return
         }
@@ -422,6 +439,8 @@ class RpcClient {
       }
 
       socket.onerror = (event) => {
+        if (this.ws !== socket)
+          return
         this.notifyWebSocketError({ event, url: wsUrl })
 
         settle(() => {
@@ -430,14 +449,14 @@ class RpcClient {
       }
 
       socket.onmessage = (event) => {
+        if (this.ws !== socket)
+          return
         try {
           const data: JsonRpcResponse = JSON.parse(event.data)
           if (data.id === null)
             return
           const pending = this.pendingRequests.get(data.id)
           if (pending) {
-            clearTimeout(pending.timer)
-            this.pendingRequests.delete(data.id)
             try {
               pending.resolve(this.handleResponse(data))
             }
@@ -454,6 +473,10 @@ class RpcClient {
       socket.onclose = (event) => {
         const isCurrentSocket = this.ws === socket
         const closeReason = event.reason || `WebSocket closed (code ${event.code})`
+        if (!isCurrentSocket) {
+          settle(() => reject(new RpcError(-32000, closeReason)))
+          return
+        }
         const closeInfo: RpcWebSocketCloseInfo = {
           event,
           manuallyClosed: this.manualCloseRequested,
@@ -483,39 +506,54 @@ class RpcClient {
   /**
    * 调用 RPC 方法（WebSocket）
    */
-  private async callWebSocket<T>(method: string, params?: Record<string, unknown> | unknown[], timeoutMs = this.timeout): Promise<T> {
-    await this.ensureWebSocketReady()
-
+  private callWebSocket<T>(method: string, params?: Record<string, unknown> | unknown[], timeoutMs = this.timeout, signal?: AbortSignal): Promise<T> {
     return new Promise((resolve, reject) => {
-      const id = ++this.requestId
-      const request: JsonRpcRequest = {
-        jsonrpc: '2.0',
-        method,
-        params,
-        id,
-      }
-
-      const timer = setTimeout(() => {
-        this.pendingRequests.delete(id)
-        reject(new RpcError(-32001, 'Request timeout'))
-      }, timeoutMs)
-
-      this.pendingRequests.set(id, {
-        resolve: resolve as (value: unknown) => void,
-        reject,
-        timer,
-      })
-
-      // 此时 WebSocket 应该已经打开
-      if (this.ws && this.ws.readyState === WebSocket.OPEN) {
-        this.ws.send(JSON.stringify(request))
-      }
-      else {
-        // 异常情况：连接断开了，拒绝请求
-        this.pendingRequests.delete(id)
+      let id: number | undefined
+      let timer: ReturnType<typeof setTimeout> | undefined
+      const cleanup = () => {
         clearTimeout(timer)
-        reject(new RpcError(-32000, 'WebSocket not connected'))
+        if (id !== undefined)
+          this.pendingRequests.delete(id)
+        signal?.removeEventListener('abort', onAbort)
       }
+      const fail = (error: unknown) => {
+        cleanup()
+        reject(error)
+      }
+      function onAbort() {
+        fail(new DOMException('Request cancelled', 'AbortError'))
+      }
+      if (signal?.aborted) {
+        onAbort()
+        return
+      }
+      signal?.addEventListener('abort', onAbort, { once: true })
+
+      const connection = this.ensureWebSocketReady()
+      const socket = this.ws
+      void connection.then(() => {
+        if (signal?.aborted)
+          return
+        if (this.ws !== socket)
+          throw new RpcError(-32000, 'WebSocket connection retired')
+        id = ++this.requestId
+        const request: JsonRpcRequest = { jsonrpc: '2.0', method, params, id }
+        timer = setTimeout(() => fail(new RpcError(-32001, 'Request timeout')), timeoutMs)
+        this.pendingRequests.set(id, {
+          resolve: (value) => {
+            cleanup()
+            resolve(value as T)
+          },
+          reject: fail,
+        })
+
+        if (this.ws && this.ws.readyState === WebSocket.OPEN) {
+          this.ws.send(JSON.stringify(request))
+        }
+        else {
+          fail(new RpcError(-32000, 'WebSocket not connected'))
+        }
+      }).catch(fail)
     })
   }
 
@@ -532,14 +570,44 @@ class RpcClient {
   /**
    * 调用 RPC 方法
    */
-  async call<T>(method: string, params?: Record<string, unknown> | unknown[], signal?: AbortSignal): Promise<T> {
-    const run = () => this.useWebSocket ? this.callWebSocket<T>(method, params) : this.callHttp<T>(method, params, signal)
-    if (['public:queryMetrics', 'public:getPingMetricStats', 'common:getRecords'].includes(method)) {
-      return scheduleHistory(run, signal)
+  async call<T>(method: string, params?: Record<string, unknown> | unknown[], callerSignal?: AbortSignal): Promise<T> {
+    const epoch = telemetryEpoch.value
+    const scopeSignal = TELEMETRY_METHODS.has(method) ? getTelemetrySignal() : undefined
+    const joined = scopeSignal && callerSignal ? new AbortController() : undefined
+    const abort = () => joined?.abort()
+    if (joined) {
+      callerSignal?.addEventListener('abort', abort, { once: true })
+      scopeSignal?.addEventListener('abort', abort, { once: true })
+      if (callerSignal?.aborted || scopeSignal?.aborted)
+        joined.abort()
     }
-    if (signal?.aborted)
-      throw new DOMException('Request cancelled', 'AbortError')
-    return run()
+    const signal = TELEMETRY_METHODS.has(method)
+      ? (joined?.signal ?? scopeSignal)
+      : callerSignal
+    const run = () => this.useWebSocket ? this.callWebSocket<T>(method, params, this.timeout, signal) : this.callHttp<T>(method, params, signal)
+    try {
+      if (signal?.aborted)
+        throw new DOMException('Request cancelled', 'AbortError')
+      const result = ['public:queryMetrics', 'public:getPingMetricStats', 'common:getRecords'].includes(method)
+        ? await scheduleHistory(run, signal)
+        : await run()
+      if (signal?.aborted)
+        throw new DOMException('Request cancelled', 'AbortError')
+      return result
+    }
+    catch (error) {
+      if (signal?.aborted)
+        throw new DOMException('Request cancelled', 'AbortError')
+      if (TELEMETRY_METHODS.has(method) && error instanceof RpcError && isTelemetryRejection(error))
+        error.telemetryEpoch = invalidateTelemetry(epoch, true) ? epoch + 1 : epoch
+      throw error
+    }
+    finally {
+      if (joined) {
+        callerSignal?.removeEventListener('abort', abort)
+        scopeSignal?.removeEventListener('abort', abort)
+      }
+    }
   }
 
   /**
@@ -548,10 +616,8 @@ class RpcClient {
   setTransport(useWebSocket: boolean): void {
     if (this.useWebSocket !== useWebSocket) {
       this.useWebSocket = useWebSocket
-      if (!useWebSocket && this.ws) {
-        this.ws.close()
-        this.ws = null
-      }
+      if (!useWebSocket)
+        this.close()
     }
   }
 
@@ -559,18 +625,30 @@ class RpcClient {
    * 确保 WebSocket 连接已建立并通过 ping 验证
    */
   async ensureWebSocketConnectedWithPing(timeoutMs = 10000): Promise<void> {
-    await this.ensureWebSocketReady()
-    await this.callWebSocket<string>('rpc.ping', undefined, timeoutMs)
+    const epoch = telemetryEpoch.value
+    const signal = getTelemetrySignal()
+    try {
+      await this.callWebSocket<string>('rpc.ping', undefined, timeoutMs, signal)
+    }
+    catch (error) {
+      if (!signal.aborted && isTelemetryRejection(error))
+        invalidateTelemetry(epoch, true)
+      throw error
+    }
   }
 
   /**
    * 关闭连接
    */
   close(): void {
-    if (this.ws) {
+    const socket = this.ws
+    if (socket) {
       this.manualCloseRequested = true
+      this.ws = null
+      this.wsConnectPromise = null
+      this.cancelWsConnect?.()
       this.rejectPendingRequests(new RpcError(-32000, 'WebSocket closed by client'))
-      this.ws.close()
+      socket.close()
     }
   }
 
@@ -614,8 +692,8 @@ export class KomariRpc {
   /**
    * Ping 测试
    */
-  async ping(): Promise<string> {
-    return this.client.call<string>('rpc.ping')
+  async ping(signal?: AbortSignal): Promise<string> {
+    return this.client.call<string>('rpc.ping', undefined, signal)
   }
 
   /**
@@ -630,22 +708,22 @@ export class KomariRpc {
   /**
    * 获取所有节点信息
    */
-  async getNodes(): Promise<Record<string, Client>> {
-    return this.client.call<Record<string, Client>>('common:getNodes')
+  async getNodes(signal?: AbortSignal): Promise<Record<string, Client>> {
+    return this.client.call<Record<string, Client>>('common:getNodes', undefined, signal)
   }
 
   /**
    * 获取所有节点最新状态
    */
-  async getNodesLatestStatus(): Promise<Record<string, NodeStatus>> {
-    return this.client.call<Record<string, NodeStatus>>('common:getNodesLatestStatus')
+  async getNodesLatestStatus(signal?: AbortSignal): Promise<Record<string, NodeStatus>> {
+    return this.client.call<Record<string, NodeStatus>>('common:getNodesLatestStatus', undefined, signal)
   }
 
   /**
    * 获取节点最近状态记录
    */
-  async getNodeRecentStatus(uuid: string, limit?: number): Promise<{ count: number, records: StatusRecord[] }> {
-    return this.client.call<{ count: number, records: StatusRecord[] }>('common:getNodeRecentStatus', { uuid, limit })
+  async getNodeRecentStatus(uuid: string, limit?: number, signal?: AbortSignal): Promise<{ count: number, records: StatusRecord[] }> {
+    return this.client.call<{ count: number, records: StatusRecord[] }>('common:getNodeRecentStatus', { uuid, limit }, signal)
   }
 
   // ==================== 历史记录方法 ====================

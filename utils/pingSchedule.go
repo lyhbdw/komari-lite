@@ -17,14 +17,12 @@ import (
 // PingTaskManager 管理定时器和任务
 type PingTaskManager struct {
 	mu    sync.Mutex
-	tasks map[int][]models.PingTask
 	gates map[int]*atomic.Bool
 	// runners retain their overlap gate until the whole group completes.
 	runners map[int]func(context.Context)
 }
 
 var manager = &PingTaskManager{
-	tasks:   make(map[int][]models.PingTask),
 	runners: make(map[int]func(context.Context)),
 }
 
@@ -34,7 +32,6 @@ func (m *PingTaskManager) Reload(pingTasks []models.PingTask) error {
 	defer m.mu.Unlock()
 
 	scheduler.RemovePrefix("ping:")
-	m.tasks = make(map[int][]models.PingTask)
 	m.runners = make(map[int]func(context.Context))
 	if m.gates == nil {
 		m.gates = make(map[int]*atomic.Bool)
@@ -53,7 +50,6 @@ func (m *PingTaskManager) Reload(pingTasks []models.PingTask) error {
 	for interval, tasks := range taskGroups {
 		interval := interval
 		tasks := append([]models.PingTask(nil), tasks...)
-		m.tasks[interval] = tasks
 		gate := m.gates[interval]
 		if gate == nil {
 			gate = &atomic.Bool{}

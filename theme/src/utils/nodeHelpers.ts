@@ -64,7 +64,6 @@ const PREMIUM_TAG_FILTER_REGEX = /^溢价\s*\d+(?:\.\d+)?\s*(?:rmb|cny|usd|eur|g
 
 export function getCustomTags(node: NodeData): string[] {
   return parseTags(node.tags)
-    .map(t => t.text)
     .filter(t => !PREMIUM_TAG_FILTER_REGEX.test(t.trim()))
 }
 

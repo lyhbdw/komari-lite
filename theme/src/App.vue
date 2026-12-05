@@ -2,6 +2,7 @@
 import { nextTick, onMounted, onUnmounted } from 'vue'
 import { Toaster } from '@/components/ui/sonner'
 import { destroyInitManager, initApp } from '@/utils/init'
+import { telemetryEpoch } from '@/utils/telemetryScope'
 import Footer from './components/Footer.vue'
 import Header from './components/Header.vue'
 import Provider from './components/Provider.vue'
@@ -27,7 +28,7 @@ onUnmounted(() => {
     <main class="flex-1">
       <div class="max-w-[1280px] mx-auto">
         <RouterView v-slot="{ Component }">
-          <KeepAlive :include="['HomeView']">
+          <KeepAlive :key="telemetryEpoch" :include="['HomeView']">
             <component :is="Component" />
           </KeepAlive>
         </RouterView>
