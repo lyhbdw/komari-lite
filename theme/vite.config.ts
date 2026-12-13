@@ -119,9 +119,6 @@ export default defineConfig({
           }
           // Let Rollup share ECharts internals naturally: forcing one vendor
           // chunk also pulls optional map/scatter code into basic line charts.
-          if (id.includes('node_modules/cobe/')) {
-            return 'cobe'
-          }
         },
       },
     },

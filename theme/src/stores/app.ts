@@ -9,10 +9,10 @@ export type { ThemeMode }
 type Lang = 'zh-CN' | 'en-US'
 type NodeViewMode = 'card' | 'list'
 type RpcTransportMode = 'websocket' | 'http'
-type EarthViewMode = 'earth' | 'earth-stop' | 'maps' | 'cards' | 'hide'
+type EarthViewMode = 'maps' | 'cards' | 'hide'
 
 function isValidEarthViewMode(value: unknown): value is EarthViewMode {
-  return value === 'earth' || value === 'earth-stop' || value === 'maps' || value === 'cards' || value === 'hide'
+  return value === 'maps' || value === 'cards' || value === 'hide'
 }
 
 const useAppStore = defineStore('app', () => {
@@ -89,7 +89,7 @@ const useAppStore = defineStore('app', () => {
     if (settings && typeof settings.earthViewMode === 'string' && isValidEarthViewMode(settings.earthViewMode)) {
       return settings.earthViewMode
     }
-    return 'earth'
+    return 'maps'
   })
 
   const visitorInfoCardEnabled = computed<boolean>(() => {
