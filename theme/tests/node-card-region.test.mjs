@@ -170,3 +170,18 @@ test('card name navigation does not bubble into the preserved whole-card click',
     mounted.unmount()
   }
 })
+
+test('card reuses its computed traffic-limit flag in the template', async () => {
+  const source = await readFile(resolve(root, 'src/components/NodeCard.vue'), 'utf8')
+  const template = source.slice(source.indexOf('<template>'))
+  assert.equal(
+    (template.match(/showTrafficProgress\(props\.node\)/g) ?? []).length,
+    0,
+    'the template should reuse hasTrafficLimit instead of recomputing the helper',
+  )
+})
+
+test('card reuses its computed expiry status for the text class', async () => {
+  const source = await readFile(resolve(root, 'src/components/NodeCard.vue'), 'utf8')
+  assert.match(source, /getExpireTextClass\(node\.expired_at, status\)/)
+})

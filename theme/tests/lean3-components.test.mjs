@@ -43,12 +43,73 @@ test('App scope key retires the whole KeepAlive, including an inactive HomeView'
   finally { app.unmount(); delete globalThis.__lean3AppScope }
 })
 
+test('LoadChart renders the same byte strings while formatting each displayed value once', async (t) => {
+  const calls = []
+  const previousCalls = Object.getOwnPropertyDescriptor(globalThis, '__unitFormatCalls')
+  Object.defineProperty(globalThis, '__unitFormatCalls', { configurable: true, writable: true, value: calls })
+  t.after(() => {
+    if (previousCalls)
+      Object.defineProperty(globalThis, '__unitFormatCalls', previousCalls)
+    else
+      delete globalThis.__unitFormatCalls
+  })
+  const helperStub = `import { formatBytesSplit as realFormatBytesSplit, formatBytes as realFormatBytes } from '@/utils/unitCore'; export function formatBytesSplit(value) { globalThis.__unitFormatCalls.push(value); return realFormatBytesSplit(value) }; export const formatBytes=realFormatBytes`
+  const responses = []
+  const previousFetcher = Object.getOwnPropertyDescriptor(globalThis, '__loadChartGetData')
+  Object.defineProperty(globalThis, '__loadChartGetData', {
+    configurable: true,
+    value: () => {
+      const gate = deferred()
+      responses.push(gate)
+      return gate.promise
+    },
+  })
+  t.after(() => {
+    if (previousFetcher)
+      Object.defineProperty(globalThis, '__loadChartGetData', previousFetcher)
+    else
+      delete globalThis.__loadChartGetData
+  })
+  const rpcStub = 'export const getSharedRpc=()=>({getNodeRecentStatus:()=>globalThis.__loadChartGetData(),getClient:()=>({call:async()=>({})})})'
+  const f = await chartFixture(t, 'LoadChart', { inlineTemplate: true, helperStub, rpcStub, nodeInfo: { mem_total: 20, disk_total: 40 } })
+  const text = () => renderText(f.container)
+  await settle()
+  responses[0].resolve({ count: 1, records: [{ client: 'P', time: '2026-12-04T00:00:00Z', ram: 11, disk: 31, net_out: 51, net_in: 61 }] })
+  await settle()
+  assert.ok(text().includes('11B'))
+  assert.ok(text().includes('20B'))
+  assert.ok(text().includes('31B'))
+  assert.ok(text().includes('40B'))
+  assert.ok(text().includes('51 B/s'))
+  assert.ok(text().includes('61 B/s'))
+  assert.deepEqual(calls.sort((a, b) => a - b), [11, 20, 31, 40, 51, 61])
+
+  calls.length = 0
+  globalThis.document.dispatchEvent(new Event('visibilitychange'))
+  await settle()
+  responses[1].resolve({ count: 1, records: [{ client: 'P', time: '2026-12-04T00:00:01Z', ram: 12, disk: 32, net_out: 52, net_in: 62 }] })
+  await settle()
+  assert.ok(text().includes('12B'))
+  assert.ok(text().includes('32B'))
+  assert.ok(text().includes('52 B/s'))
+  assert.ok(text().includes('62 B/s'))
+  assert.deepEqual(calls.sort((a, b) => a - b), [12, 32, 52, 62])
+})
+
+function renderText(node) {
+  if (Array.isArray(node))
+    return node.map(renderText).join('')
+  if (!node || typeof node !== 'object')
+    return ''
+  return `${node.text ?? ''}${(node.children ?? []).map(renderText).join('')}`
+}
+
 function deferred() {
   let resolve, reject
   const promise = new Promise((yes, no) => { resolve = yes; reject = no })
   return { promise, resolve, reject }
 }
-async function chartFixture(t, name) {
+async function chartFixture(t, name, { inlineTemplate = false, helperStub, nodeInfo, rpcStub } = {}) {
   const document = new EventTarget()
   document.hidden = false
   const previous = Object.getOwnPropertyDescriptor(globalThis, 'document')
@@ -62,20 +123,28 @@ async function chartFixture(t, name) {
     requests.push({ ...request, signal: options.signal, success: result => gate.resolve(Response.json({ jsonrpc: '2.0', id: request.id, result })), rpcError: (code, message) => gate.resolve(Response.json({ jsonrpc: '2.0', id: request.id, error: { code, message } })), failure: gate.reject })
     return gate.promise
   })
-  const ui = 'export const Button={},DataTooltip={},Empty={},Spinner={},CardX={},Tabs={},TabsList={},TabsTrigger={}'
-  const { default: Chart } = await loadSource(`src/components/${name}.vue`, { stubs: {
+  const ui = inlineTemplate
+    ? `import { h } from 'vue'; const slotComponent = { setup(_props, { slots }) { return () => h('div', slots.default?.()) } }; const cardComponent={setup(_props,{slots}){return()=>h('div',[slots.header?.(),slots.default?.()])}}; export const Button=slotComponent,DataTooltip=slotComponent,Empty=slotComponent,Spinner=slotComponent,CardX=cardComponent,Tabs=slotComponent,TabsList=slotComponent,TabsTrigger=slotComponent`
+    : 'export const Button={},DataTooltip={},Empty={},Spinner={},CardX={},Tabs={},TabsList={},TabsTrigger={}'
+  const nodeStore = nodeInfo
+    ? `export const useNodesStore=()=>({nodesByUuid:new Map([["P",${JSON.stringify(nodeInfo)}]])})`
+    : 'export const useNodesStore=()=>({nodesByUuid:new Map()})'
+  const { default: Chart } = await loadSource(`src/components/${name}.vue`, { inlineTemplate, stubs: {
     '@/stores/app': `import * as scope from '@/utils/telemetryScope'; globalThis.__lean3ChartScope=scope; export const useAppStore=()=>({isDark:false,publicSettings:{record_preserve_time:2160,ping_record_preserve_time:2160}})`,
-    '@/stores/nodes': 'export const useNodesStore=()=>({nodesByUuid:new Map()})',
+    '@/stores/nodes': nodeStore,
     '@/composables/useBackgroundSurface': 'export const useBackgroundSurface=()=>({pickSurfaceClass:()=>""})',
     '@/utils/echarts': 'export const getChartThemeColors=()=>({});export const formatChartTimeForTooltip=()=>""',
-    'vue-echarts': 'export default {}',
-    '@iconify/vue': 'export const Icon={}',
-    '@/components/ChartSkeleton.vue': 'export default {}',
+    'vue-echarts': inlineTemplate ? 'export default {render:()=>null}' : 'export default {}',
+    '@iconify/vue': inlineTemplate ? 'export const Icon={render:()=>null}' : 'export const Icon={}',
+    '@/components/ChartSkeleton.vue': inlineTemplate ? 'export default {render:()=>null}' : 'export default {}',
     ...Object.fromEntries(['button', 'data-tooltip', 'empty', 'spinner', 'tabs', 'card-x'].map(key => [`@/components/ui/${key}`, ui])),
+    ...(helperStub ? { '@/utils/helper': helperStub } : {}),
+    ...(rpcStub ? { '@/utils/rpc': rpcStub } : {}),
   } })
   const scope = globalThis.__lean3ChartScope
   const app = renderer.createApp(Chart, { uuid: 'P' })
-  app.mount({ children: [] })
+  const container = { children: [] }
+  app.mount(container)
   const state = app._instance.setupState
   t.after(async () => {
     app.unmount()
@@ -87,7 +156,7 @@ async function chartFixture(t, name) {
     delete globalThis.__lean3ChartScope
   })
   await settle()
-  return { requests, state, scope, intervals }
+  return { requests, state, scope, intervals, container }
 }
 
 test('LoadChart synchronously erases local arrays and cancels obsolete owner without old success/finally repopulation', async (t) => {

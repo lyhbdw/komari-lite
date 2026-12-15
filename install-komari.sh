@@ -58,10 +58,7 @@ DATA_BACKUP_DIR="$DATA_DIR/data/backup"
 DEFAULT_PORT="25774"
 LISTEN_PORT=""
 REPO="lyhbdw/komari-lite"
-EDITION="lite"
 EDITION_NAME="Komari Monitor Lite"
-CHANNEL="stable"
-CHANNEL_NAME="stable"
 # 语言: en（English）或 zh（简体中文）
 LANGUAGE="zh"
 # 非交互输出只绘制一次横幅，交互终端则在每个步骤前刷新屏幕。
@@ -145,29 +142,9 @@ msg() {
             zh_text='请使用 root 权限运行此脚本。'
             ;;
 
-        channel_title)
-            en_text='Choose a release channel'
-            zh_text='选择发布通道'
-            ;;
-        channel_prompt)
-            en_text='Choose the release channel [default 1]:'
-            zh_text='请选择发布通道（默认 1）：'
-            ;;
-        channel_stable)
-            en_text='Stable release (recommended)'
-            zh_text='正式版（推荐）'
-            ;;
-        channel_snapshot)
-            en_text='Snapshot release (latest changes)'
-            zh_text='快照版（最新功能）'
-            ;;
         channel_name_stable)
             en_text='stable'
             zh_text='正式版'
-            ;;
-        channel_name_snapshot)
-            en_text='snapshot'
-            zh_text='快照版'
             ;;
         selected_channel)
             en_text='Selected channel: %s'
@@ -276,18 +253,6 @@ msg() {
         download_progress)
             en_text='Downloading %s %3s%% [%s%s] %s / %s'
             zh_text='正在下载 %s %3s%% [%s%s] %s / %s'
-            ;;
-        fetch_snapshot)
-            en_text='Fetching the latest snapshot release...'
-            zh_text='正在获取最新快照版本...'
-            ;;
-        snapshot_not_found)
-            en_text='No snapshot release was found.'
-            zh_text='未找到快照版本。'
-            ;;
-        snapshot_found)
-            en_text='Latest snapshot: %s'
-            zh_text='最新快照版本：%s'
             ;;
         download_failed)
             en_text='Download failed. Check your network connection.'
@@ -762,9 +727,8 @@ select_edition() {
     log_info "$(msg selected_edition "$EDITION_NAME")"
 }
 
-# 设置发布通道，结果写入全局变量 CHANNEL。
+# 设置当前固定的正式版通道名称。
 select_channel() {
-    CHANNEL="stable"
     CHANNEL_NAME="$(msg channel_name_stable)"
     progress_add "$CHANNEL_NAME"
     log_info "$(msg selected_channel "$CHANNEL_NAME")"
@@ -800,10 +764,6 @@ detect_arch() {
             ;;
         aarch64)
             echo "arm64"
-            ;;
-        i386|i686|riscv64|loongarch64|loong64)
-            log_error "$(msg unsupported_arch "$arch")"
-            exit 1
             ;;
         *)
             log_error "$(msg unsupported_arch "$arch")"
@@ -843,32 +803,11 @@ install_dependencies() {
     fi
 }
 
-# Get download URL based on channel
+# Get the latest stable download URL for an architecture.
 get_download_url() {
     local arch=$1
     local file_name="komari-linux-${arch}"
-
-    # Lite 仓库没有 snapshot 发布，始终使用正式版下载地址。
-    if [ "$EDITION" = "lite" ]; then
-        CHANNEL="stable"
-    fi
-
-    if [ "$CHANNEL" = "snapshot" ]; then
-        # 获取最新的 snapshot 预发布版本
-        log_info "$(msg fetch_snapshot)" >&2
-        local latest_snapshot=$(curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 --connect-timeout 10 --max-time 30 "https://api.github.com/repos/${REPO}/releases" | grep '"tag_name"' | grep 'Snapshot-' | head -1 | sed -e 's/.*"tag_name": *"//' -e 's/".*//')
-
-        if [ -z "$latest_snapshot" ]; then
-            log_error "$(msg snapshot_not_found)" >&2
-            return 1
-        fi
-
-        log_info "$(msg snapshot_found "$latest_snapshot")" >&2
-        echo "https://github.com/${REPO}/releases/download/${latest_snapshot}/${file_name}"
-    else
-        # 稳定版：使用 latest
-        echo "https://github.com/${REPO}/releases/latest/download/${file_name}"
-    fi
+    echo "https://github.com/${REPO}/releases/latest/download/${file_name}"
 }
 
 # Format bytes with a compact, human-readable unit.

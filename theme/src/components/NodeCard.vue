@@ -151,7 +151,7 @@ const remainingTimeInfo = computed(() => {
   }
 
   const daysText = isZh ? `${days}天` : `${days}d`
-  const colorClass = getExpireTextClass(node.expired_at)
+  const colorClass = getExpireTextClass(node.expired_at, status)
 
   return {
     text: daysText,
@@ -369,7 +369,7 @@ function openPingDialog() {
             <DataTooltip placement="top" class="block cursor-pointer">
               <div class="whitespace-pre-wrap text-[10px] text-muted-foreground/75 truncate font-mono tabular-nums leading-tight">
                 {{ formatBytes(trafficUsed) }} /
-                <template v-if="showTrafficProgress(props.node)">
+                <template v-if="hasTrafficLimit">
                   {{ formatBytes(props.node.traffic_limit) }}
                 </template>
                 <template v-else>

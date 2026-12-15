@@ -69,9 +69,8 @@ test('FOLLOWUP-780 keeps the rendered finance amount compact in the half-width s
     inlineTemplate: true,
     stubs: {
       '@iconify/vue': 'export const Icon = { render: () => null }',
-      '@/stores/app': 'export const useAppStore = () => ({ earthViewMode: "earth-stop", disablePageAnimation: true, byteDecimals: 2 })',
+      '@/stores/app': 'export const useAppStore = () => ({ earthViewMode: "maps", disablePageAnimation: true, byteDecimals: 2 })',
       '@/stores/nodes': 'export const useNodesStore = () => ({ nodes: [] })',
-      '@/components/NodeEarthGlobe.vue': 'export const __esModule = true; export default { render: () => null }',
       '@/components/NodeEarthMaps.vue': 'export const __esModule = true; export default { render: () => null }',
       '@/components/ui/data-tooltip': `import { h } from 'vue'; export const DataTooltip = { setup(_, { slots }) { return () => h('span', slots.default?.()) } }`,
       '@/components/ui/dialog': 'const Hidden = { render: () => null }; export { Hidden as Dialog, Hidden as DialogContent, Hidden as DialogDescription, Hidden as DialogHeader, Hidden as DialogTitle }',
@@ -105,4 +104,13 @@ test('FOLLOWUP-780 keeps the rendered finance amount compact in the half-width s
     for (const metric of metrics.filter(metric => metric.value !== amount))
       assert.equal(fontSizeAt(css, metric.value, width), width < 768 ? 16 : 24, `${metric.label} must keep its existing font size at ${width}px`)
   }
+})
+
+test('summary resource totals use one node pass for memory and disk', async () => {
+  const source = await readFile(resolve(root, 'src/components/NodeGeneralCards.vue'), 'utf8')
+  assert.equal(
+    (source.match(/for \(const node of summaryNodes\.value\)/g) ?? []).length,
+    1,
+    'memory and disk totals should share one summary-nodes pass',
+  )
 })

@@ -1,6 +1,7 @@
 /* eslint-disable test/no-import-node-test */
 import assert from 'node:assert/strict'
-import { mkdtemp, readFile, rm } from 'node:fs/promises'
+import { spawnSync } from 'node:child_process'
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { dirname, resolve } from 'node:path'
 import test from 'node:test'
 import { pathToFileURL } from 'node:url'
@@ -14,6 +15,8 @@ const root = resolve(dirname(new URL(import.meta.url).pathname), '..')
 const directory = await mkdtemp(resolve(root, 'tests/.tmp-list-'))
 const outfile = resolve(directory, 'list.mjs')
 const passthrough = `import { h } from 'vue'; export default { inheritAttrs: false, setup(_, { slots, attrs }) { return () => h('span', attrs, slots.default?.()) } }`
+globalThis.__nodeListHelperCalls = { customTags: 0, priceTags: 0, disk: 0, mem: 0, trafficUsed: 0, trafficUsedPercentage: 0, showTrafficProgress: 0 }
+globalThis.__nodeListPriceTagText = 'price'
 const stubs = {
   '@iconify/vue': `import { h } from 'vue'; export const Icon = { render: () => h('i') }`,
   '@/components/NodePingListCell.vue': `import { h } from 'vue'; export default { render: () => h('div') }`,
@@ -24,8 +27,8 @@ const stubs = {
   '@/composables/useBackgroundSurface': 'export const useBackgroundSurface = () => ({ pickSurfaceClass: () => "" })',
   '@/composables/useNodeFormatters': 'export const useNodeFormatters = () => ({ formatBytes: () => "3 B", formatBytesPerSecond: () => "0 B/s", formatUptime: () => "1d" })',
   '@/stores/app': 'export const useAppStore = () => ({ lang: "zh-CN", disablePageAnimation: true })',
-  '@/utils/helper': 'export const formatDateTime = () => "2025-01-01"; export const getStatus = () => "default"; export const getStatusTextClass = () => ""',
-  '@/utils/nodeHelpers': 'export const formatOfflineTime = () => "2025-01-01"; export const getCustomTags = () => []; export const getDiskPercentage = () => 0; export const getMemPercentage = () => 0; export const getPriceTags = () => []; export const getRemainingTimeTagClass = () => ""; export const getTrafficUsed = node => (node.net_total_up || 0) + (node.net_total_down || 0); export const getTrafficUsedPercentage = node => node.traffic_limit > 0 ? ((node.net_total_up || 0) + (node.net_total_down || 0)) / node.traffic_limit * 100 : 0; export const hasRegion = () => false; export const showTrafficProgress = node => node.traffic_limit > 0',
+  '@/utils/helper': 'export const formatDateTime = timestamp => timestamp ? String(timestamp).slice(0, 10) : "-"; export const getStatus = () => "default"; export const getStatusTextClass = () => ""',
+  '@/utils/nodeHelpers': 'export const formatOfflineTime = () => "2025-01-01"; export const getCustomTags = () => { globalThis.__nodeListHelperCalls.customTags++; return ["custom"] }; export const getDiskPercentage = () => { globalThis.__nodeListHelperCalls.disk++; return 0 }; export const getMemPercentage = () => { globalThis.__nodeListHelperCalls.mem++; return 0 }; export const getPriceTags = () => { globalThis.__nodeListHelperCalls.priceTags++; return [{ text: globalThis.__nodeListPriceTagText }] }; export const getRemainingTimeTagClass = () => ""; export const getTrafficUsed = node => { globalThis.__nodeListHelperCalls.trafficUsed++; return (node.net_total_up || 0) + (node.net_total_down || 0) }; export const getTrafficUsedPercentage = node => { globalThis.__nodeListHelperCalls.trafficUsedPercentage++; return node.traffic_limit > 0 ? ((node.net_total_up || 0) + (node.net_total_down || 0)) / node.traffic_limit * 100 : 0 }; export const hasRegion = () => false; export const showTrafficProgress = node => { globalThis.__nodeListHelperCalls.showTrafficProgress++; return node.traffic_limit > 0 }',
   '@/utils/osImageHelper': 'export const getOSImage = () => ""; export const getOSName = () => "Linux"',
   '@/utils/regionHelper': 'export const getFlagSrc = () => ""; export const getRegionDisplayName = () => ""',
 }
@@ -57,7 +60,7 @@ finally {
   await rm(directory, { recursive: true, force: true })
 }
 
-async function renderNode(trafficLimit, possibleChina, online = true, overrides = {}) {
+async function renderNode(trafficLimit, possibleChina, online = true, overrides = {}, additionalNodes = []) {
   const node = {
     uuid: 'node',
     name: 'Edge node',
@@ -87,7 +90,7 @@ async function renderNode(trafficLimit, possibleChina, online = true, overrides 
     possible_china: possibleChina,
     ...overrides,
   }
-  const app = createSSRApp({ render: () => h(NodeList, { nodes: [node] }) })
+  const app = createSSRApp({ render: () => h(NodeList, { nodes: [node, ...additionalNodes] }) })
   app.use(await createNodeRouter('/monitor/'))
   const warnings = []
   app.config.warnHandler = message => warnings.push(message)
@@ -95,6 +98,385 @@ async function renderNode(trafficLimit, possibleChina, online = true, overrides 
   assert.deepEqual(warnings, [])
   return html
 }
+
+function textContent(node) {
+  return node.text ?? (node.children ?? []).map(textContent).join('')
+}
+
+function installElementStub(testContext) {
+  const previousDescriptor = Object.getOwnPropertyDescriptor(globalThis, 'Element')
+  const restoreElement = () => {
+    if (previousDescriptor)
+      Object.defineProperty(globalThis, 'Element', previousDescriptor)
+    else
+      delete globalThis.Element
+    assert.deepEqual(Object.getOwnPropertyDescriptor(globalThis, 'Element'), previousDescriptor)
+  }
+  testContext.after(restoreElement)
+  Object.defineProperty(globalThis, 'Element', { configurable: true, value: class {} })
+  return restoreElement
+}
+
+test('Element descriptor teardown runs even when unmount fails', () => {
+  const previousDescriptor = Object.getOwnPropertyDescriptor(globalThis, 'Element')
+  const teardowns = []
+  try {
+    installElementStub({
+      after: (callback) => {
+        teardowns.push(callback)
+      },
+    })
+    assert.equal(teardowns.length, 1, 'register restoration before mounting can throw')
+    const unmountError = new Error('simulated unmount failure')
+    assert.throws(
+      () => {
+        throw unmountError
+      },
+      error => error === unmountError,
+    )
+    for (const teardown of teardowns)
+      teardown()
+    assert.deepEqual(Object.getOwnPropertyDescriptor(globalThis, 'Element'), previousDescriptor)
+  }
+  finally {
+    if (teardowns.length)
+      teardowns[0]()
+    else if (previousDescriptor)
+      Object.defineProperty(globalThis, 'Element', previousDescriptor)
+    else
+      delete globalThis.Element
+  }
+})
+
+test('Element descriptor teardown runs after a failing node:test body', async () => {
+  const directory = await mkdtemp(resolve(root, 'tests/.tmp-element-after-'))
+  const testFile = resolve(directory, 'element-after.test.mjs')
+  const source = `import assert from 'node:assert/strict'
+import test from 'node:test'
+const initialDescriptor = Object.getOwnPropertyDescriptor(globalThis, 'Element')
+Object.defineProperty(globalThis, 'Element', { configurable: true, enumerable: false, get: () => 'prior Element value' })
+const expectedDescriptor = Object.getOwnPropertyDescriptor(globalThis, 'Element')
+${installElementStub.toString()}
+test('intentional failure triggers registered teardown', (t) => {
+  installElementStub(t)
+  throw new Error('intentional node:test body failure')
+})
+test('runner restores the complete prior descriptor after failure', () => {
+  assert.deepEqual(Object.getOwnPropertyDescriptor(globalThis, 'Element'), expectedDescriptor)
+})
+test.after(() => {
+  if (initialDescriptor)
+    Object.defineProperty(globalThis, 'Element', initialDescriptor)
+  else
+    delete globalThis.Element
+})
+`
+  try {
+    await writeFile(testFile, source)
+    const environment = { ...process.env }
+    delete environment.NODE_TEST_CONTEXT
+    const result = spawnSync(process.execPath, ['--test', '--test-reporter=tap', testFile], {
+      cwd: root,
+      encoding: 'utf8',
+      env: environment,
+    })
+    const output = `${result.stdout ?? ''}${result.stderr ?? ''}`
+    assert.equal(result.error, undefined, 'launch child node:test runner')
+    assert.equal(result.status, 1, `expect only the deliberate child test failure:\n${output}`)
+    assert.match(output, /^# tests 2$/m)
+    assert.match(output, /^# pass 1$/m)
+    assert.match(output, /^# fail 1$/m)
+    assert.match(output, /^not ok 1 - intentional failure triggers registered teardown$/m)
+    assert.match(output, /^ok 2 - runner restores the complete prior descriptor after failure$/m)
+    assert.match(output, /intentional node:test body failure/)
+  }
+  finally {
+    await rm(directory, { recursive: true, force: true })
+  }
+})
+
+function makeSortableNode(uuid, name, os = 'Linux') {
+  return {
+    uuid,
+    name,
+    os,
+    online: true,
+    time: '2025-01-01T00:00:00Z',
+    region: '',
+    tags: '',
+    price: 0,
+    billing_cycle: 30,
+    currency: 'CNY',
+    traffic_limit: 0,
+    traffic_limit_type: 'sum',
+    net_total_up: 0,
+    net_total_down: 0,
+    net_out: 0,
+    net_in: 0,
+    uptime: 1,
+    cpu: 0,
+    load: 0,
+    load5: 0,
+    load15: 0,
+    ram: 0,
+    mem_total: 1,
+    disk: 0,
+    disk_total: 1,
+    possible_china: null,
+  }
+}
+
+test('list avoids recomputing traffic percentage while sorting cached nodes', async (t) => {
+  const restoreElement = installElementStub(t)
+  const makeNode = (uuid, name, traffic) => ({
+    uuid,
+    name,
+    online: true,
+    tags: '',
+    os: 'Linux',
+    price: 0,
+    billing_cycle: 30,
+    currency: 'CNY',
+    traffic_limit: 10,
+    traffic_limit_type: 'sum',
+    net_total_up: traffic,
+    net_total_down: 0,
+    net_out: 0,
+    net_in: 0,
+    uptime: 1,
+    cpu: 0,
+    load: 0,
+    load5: 0,
+    load15: 0,
+    ram: 0,
+    mem_total: 1,
+    disk: 0,
+    disk_total: 1,
+    possible_china: null,
+  })
+  let mounted
+  try {
+    mounted = await mountNavigation(NodeList, {
+      nodes: [makeNode('one', 'One', 1), makeNode('two', 'Two', 2), makeNode('three', 'Three', 3)],
+    })
+    const trafficHeader = findElements(mounted.root, element => element.props?.class?.includes('cursor-pointer') && textContent(element).includes('流量'))[0]
+    assert.ok(trafficHeader, 'find the traffic sort header')
+
+    globalThis.__nodeListHelperCalls.trafficUsedPercentage = 0
+    await clickElement(trafficHeader)
+
+    assert.equal(globalThis.__nodeListHelperCalls.trafficUsedPercentage, 0)
+  }
+  finally {
+    mounted?.unmount()
+    restoreElement()
+  }
+})
+
+test('list preserves case-insensitive text sorting, empty values and stable ties', async (t) => {
+  const makeNode = (uuid, name, os) => ({
+    uuid,
+    name,
+    os,
+    online: true,
+    time: '2025-01-01T00:00:00Z',
+    tags: '',
+    region: '',
+    price: 0,
+    billing_cycle: 30,
+    currency: 'CNY',
+    traffic_limit: 0,
+    traffic_limit_type: 'sum',
+    net_total_up: 0,
+    net_total_down: 0,
+    net_out: 0,
+    net_in: 0,
+    uptime: 1,
+    cpu: 0,
+    load: 0,
+    load5: 0,
+    load15: 0,
+    ram: 0,
+    mem_total: 1,
+    disk: 0,
+    disk_total: 1,
+    possible_china: null,
+  })
+  const nodes = [
+    makeNode('a', 'delta', 'Windows'),
+    makeNode('b', 'BRAVO', 'linux'),
+    makeNode('c', 'bravo', 'LINUX'),
+    makeNode('d', 'Alpha', undefined),
+    makeNode('e', 'echo', 'freebsd'),
+    makeNode('f', '', ''),
+  ]
+  const restoreElement = installElementStub(t)
+  let mounted
+  try {
+    mounted = await mountNavigation(NodeList, { nodes })
+    const sortedNames = () => findElements(mounted.root, element => element.type === 'a').map(textContent)
+    const header = label => findElements(
+      mounted.root,
+      element => element.props?.class?.includes('cursor-pointer') && textContent(element).trim() === label,
+    )[0]
+    const nameHeader = header('节点')
+    assert.ok(nameHeader, 'find the sortable node-name header')
+    await clickElement(nameHeader)
+    assert.deepEqual(sortedNames(), ['', 'Alpha', 'BRAVO', 'bravo', 'delta', 'echo'])
+    await clickElement(nameHeader)
+    assert.deepEqual(sortedNames(), ['echo', 'delta', 'BRAVO', 'bravo', 'Alpha', ''])
+
+    const osHeader = header('系统')
+    assert.ok(osHeader, 'find the sortable OS header')
+    await clickElement(osHeader)
+    assert.deepEqual(sortedNames(), ['Alpha', '', 'echo', 'BRAVO', 'bravo', 'delta'])
+    await clickElement(osHeader)
+    assert.deepEqual(sortedNames(), ['delta', 'BRAVO', 'bravo', 'echo', 'Alpha', ''])
+  }
+  finally {
+    mounted?.unmount()
+    restoreElement()
+  }
+})
+
+test('name sorting treats undefined as empty and keeps stable ties', async (t) => {
+  const nodes = [
+    makeSortableNode('missing-name', undefined),
+    makeSortableNode('alpha-name', 'Alpha'),
+    makeSortableNode('empty-name', ''),
+  ]
+  const clickedNodes = []
+  const previousElementDescriptor = Object.getOwnPropertyDescriptor(globalThis, 'Element')
+  const restoreElement = installElementStub(t)
+  let mounted
+  try {
+    mounted = await mountNavigation(NodeList, {
+      nodes,
+      onClick: node => clickedNodes.push(node),
+    })
+    const nameHeader = findElements(
+      mounted.root,
+      element => element.props?.class?.includes('cursor-pointer') && textContent(element).trim() === '节点',
+    )[0]
+    assert.ok(nameHeader, 'find the sortable node-name header')
+    await clickElement(nameHeader)
+    for (const row of findElements(mounted.root, element => element.props?.class?.includes('group/row')))
+      await clickElement(row)
+    assert.deepEqual(clickedNodes.map(node => node.uuid), ['missing-name', 'empty-name', 'alpha-name'])
+  }
+  finally {
+    mounted?.unmount()
+    restoreElement()
+    assert.deepEqual(Object.getOwnPropertyDescriptor(globalThis, 'Element'), previousElementDescriptor)
+  }
+})
+
+test('sorting leaves the caller node array order unchanged', async (t) => {
+  const nodes = [makeSortableNode('zulu', 'Zulu'), makeSortableNode('alpha', 'Alpha')]
+  const originalOrder = [...nodes]
+  const restoreElement = installElementStub(t)
+  let mounted
+  try {
+    mounted = await mountNavigation(NodeList, { nodes })
+    const nameHeader = findElements(
+      mounted.root,
+      element => element.props?.class?.includes('cursor-pointer') && textContent(element).trim() === '节点',
+    )[0]
+    assert.ok(nameHeader, 'find the sortable node-name header')
+    await clickElement(nameHeader)
+    assert.strictEqual(nodes[0], originalOrder[0])
+    assert.strictEqual(nodes[1], originalOrder[1])
+  }
+  finally {
+    mounted?.unmount()
+    restoreElement()
+  }
+})
+
+test('sorted row events retain the original node object references', async (t) => {
+  const nodes = [makeSortableNode('zulu', 'Zulu'), makeSortableNode('alpha', 'Alpha')]
+  const clickedNodes = []
+  const restoreElement = installElementStub(t)
+  let mounted
+  try {
+    mounted = await mountNavigation(NodeList, {
+      nodes,
+      onClick: node => clickedNodes.push(node),
+    })
+    const nameHeader = findElements(
+      mounted.root,
+      element => element.props?.class?.includes('cursor-pointer') && textContent(element).trim() === '节点',
+    )[0]
+    assert.ok(nameHeader, 'find the sortable node-name header')
+    await clickElement(nameHeader)
+    for (const row of findElements(mounted.root, element => element.props?.class?.includes('group/row')))
+      await clickElement(row)
+    assert.equal(clickedNodes.length, 2)
+    assert.strictEqual(clickedNodes[0], nodes[1])
+    assert.strictEqual(clickedNodes[1], nodes[0])
+  }
+  finally {
+    mounted?.unmount()
+    restoreElement()
+  }
+})
+
+test('text sorting lowercases each node name once per sort pass', async (t) => {
+  let calls = 0
+  const nodes = Array.from({ length: 16 }, (_, i) => {
+    const name = `SortNode-${(i * 11) % 16}`
+    return {
+      uuid: `sort-${i}`,
+      name: {
+        toLowerCase() {
+          calls++
+          return name.toLowerCase()
+        },
+        toString: () => name,
+      },
+      os: 'Linux',
+      online: true,
+      time: '2025-01-01T00:00:00Z',
+      tags: '',
+      region: '',
+      price: 0,
+      billing_cycle: 30,
+      currency: 'CNY',
+      traffic_limit: 0,
+      traffic_limit_type: 'sum',
+      net_total_up: 0,
+      net_total_down: 0,
+      net_out: 0,
+      net_in: 0,
+      uptime: 1,
+      cpu: 0,
+      load: 0,
+      load5: 0,
+      load15: 0,
+      ram: 0,
+      mem_total: 1,
+      disk: 0,
+      disk_total: 1,
+      possible_china: null,
+    }
+  })
+  const restoreElement = installElementStub(t)
+  let mounted
+  try {
+    mounted = await mountNavigation(NodeList, { nodes })
+    const nameHeader = findElements(
+      mounted.root,
+      element => element.props?.class?.includes('cursor-pointer') && textContent(element).trim() === '节点',
+    )[0]
+    assert.ok(nameHeader, 'find the sortable node-name header')
+    await clickElement(nameHeader)
+  }
+  finally {
+    mounted?.unmount()
+    restoreElement()
+  }
+  assert.equal(calls, nodes.length)
+})
 
 test('list shows one derived verdict, used traffic and no empty meter for unlimited nodes', async () => {
   const html = await renderNode(0, true)
@@ -200,4 +582,143 @@ test('list name navigation does not bubble into row clicks or interfere with Pin
   finally {
     mounted.unmount()
   }
+})
+
+test('list keeps per-node metric helpers from repeating within one render', async () => {
+  for (const key of Object.keys(globalThis.__nodeListHelperCalls))
+    globalThis.__nodeListHelperCalls[key] = 0
+
+  await renderNode(10, null)
+
+  assert.deepEqual({
+    disk: globalThis.__nodeListHelperCalls.disk,
+    mem: globalThis.__nodeListHelperCalls.mem,
+    trafficUsed: globalThis.__nodeListHelperCalls.trafficUsed,
+    trafficUsedPercentage: globalThis.__nodeListHelperCalls.trafficUsedPercentage,
+    showTrafficProgress: globalThis.__nodeListHelperCalls.showTrafficProgress,
+  }, {
+    disk: 1,
+    mem: 1,
+    trafficUsed: 1,
+    trafficUsedPercentage: 1,
+    showTrafficProgress: 1,
+  })
+})
+
+test('list recalculates time-sensitive price tags once per render without persisting them', async () => {
+  for (const key of Object.keys(globalThis.__nodeListHelperCalls))
+    globalThis.__nodeListHelperCalls[key] = 0
+
+  globalThis.__nodeListPriceTagText = 'first-price'
+  const firstHtml = await renderNode(10, null)
+  globalThis.__nodeListPriceTagText = 'next-price'
+  const secondHtml = await renderNode(10, null)
+
+  assert.match(firstHtml, /custom/)
+  assert.match(firstHtml, /first-price/)
+  assert.match(secondHtml, /next-price/)
+  assert.equal(globalThis.__nodeListHelperCalls.customTags, 2)
+  assert.equal(globalThis.__nodeListHelperCalls.priceTags, 2)
+})
+
+test('mounted list updates price-tag text and expiry tooltip on the same instance', async (t) => {
+  const restoreElement = installElementStub(t)
+  for (const key of Object.keys(globalThis.__nodeListHelperCalls))
+    globalThis.__nodeListHelperCalls[key] = 0
+
+  const node = {
+    uuid: 'price-node',
+    name: 'Price node',
+    online: true,
+    time: '2025-01-01T00:00:00Z',
+    region: '',
+    tags: '',
+    os: 'Linux',
+    price: 10,
+    billing_cycle: 30,
+    currency: 'CNY',
+    expired_at: '2025-01-01T00:00:00Z',
+    traffic_limit: 10,
+    traffic_limit_type: 'sum',
+    net_total_up: 1,
+    net_total_down: 2,
+    net_out: 0,
+    net_in: 0,
+    uptime: 1,
+    cpu: 0,
+    load: 0,
+    load5: 0,
+    load15: 0,
+    ram: 0,
+    mem_total: 1,
+    disk: 0,
+    disk_total: 1,
+    possible_china: null,
+  }
+  globalThis.__nodeListPriceTagText = 'first-price'
+  let mounted
+  try {
+    mounted = await mountNavigation(NodeList, { nodes: [node] })
+    const originalInstance = mounted.componentInstance
+    assert.ok(originalInstance, 'capture the mounted NodeList component instance before updating props')
+    const findPriceTooltip = expiry => findElements(
+      mounted.root,
+      element => element.type === 'span' && element.props?.content === expiry,
+    )[0]
+
+    const initialTooltip = findPriceTooltip('2025-01-01')
+    assert.ok(initialTooltip, 'render the price tag expiry as tooltip content')
+    assert.match(textContent(initialTooltip), /first-price/, 'render the initial price-tag text')
+
+    globalThis.__nodeListPriceTagText = 'next-price'
+    await mounted.updateProps({ nodes: [{ ...node, expired_at: '2025-01-02T00:00:00Z' }] })
+
+    assert.equal(mounted.componentInstance, originalInstance, 'updating node data should preserve the mounted NodeList instance')
+    const updatedTooltip = findPriceTooltip('2025-01-02')
+    assert.ok(updatedTooltip, 'update the expiry tooltip content after a same-instance render')
+    assert.match(textContent(updatedTooltip), /next-price/, 'update the visible price-tag text after a same-instance render')
+    assert.doesNotMatch(textContent(updatedTooltip), /first-price/, 'do not retain the prior price-tag text')
+  }
+  finally {
+    mounted?.unmount()
+    restoreElement()
+  }
+})
+
+test('list caches metrics and custom tags independently for each node', async () => {
+  for (const key of Object.keys(globalThis.__nodeListHelperCalls))
+    globalThis.__nodeListHelperCalls[key] = 0
+
+  const secondNode = {
+    uuid: 'node-two',
+    name: 'Second node',
+    online: true,
+    tags: '',
+    os: 'Linux',
+    price: 0,
+    traffic_limit: 20,
+    traffic_limit_type: 'sum',
+    net_total_up: 2,
+    net_total_down: 3,
+    net_out: 0,
+    net_in: 0,
+    cpu: 0,
+    load: 0,
+    load5: 0,
+    load15: 0,
+    ram: 0,
+    mem_total: 1,
+    disk: 0,
+    disk_total: 1,
+  }
+  const html = await renderNode(10, null, true, {}, [secondNode])
+
+  assert.match(html, /Edge node/)
+  assert.match(html, /Second node/)
+  assert.equal(globalThis.__nodeListHelperCalls.customTags, 2)
+  assert.equal(globalThis.__nodeListHelperCalls.priceTags, 2)
+  assert.equal(globalThis.__nodeListHelperCalls.disk, 2)
+  assert.equal(globalThis.__nodeListHelperCalls.mem, 2)
+  assert.equal(globalThis.__nodeListHelperCalls.trafficUsed, 2)
+  assert.equal(globalThis.__nodeListHelperCalls.showTrafficProgress, 2)
 })

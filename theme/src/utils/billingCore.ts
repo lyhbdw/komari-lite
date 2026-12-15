@@ -156,14 +156,17 @@ export function getExpireStatus(
 /**
  * 获取过期时间的文本颜色类
  */
-export function getExpireTextClass(expiredAt: string | number | Date | null | undefined): string {
-  const status = getExpireStatus(expiredAt)
+export function getExpireTextClass(
+  expiredAt: string | number | Date | null | undefined,
+  status?: ExpireStatus,
+): string {
+  const resolvedStatus = status ?? getExpireStatus(expiredAt)
 
-  if (status === 'expired' || status === 'critical')
+  if (resolvedStatus === 'expired' || resolvedStatus === 'critical')
     return 'text-rose-600 dark:text-rose-400 font-bold'
-  if (status === 'warning')
+  if (resolvedStatus === 'warning')
     return 'text-amber-600 dark:text-amber-400 font-medium'
-  if (status === 'long_term')
+  if (resolvedStatus === 'long_term')
     return 'text-muted-foreground'
   return 'text-foreground'
 }

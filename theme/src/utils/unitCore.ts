@@ -13,6 +13,13 @@ const TIME_UNITS = [
 /** 运行时间格式化精度类型 */
 export type UptimeFormat = 'day' | 'hour' | 'minute' | 'second'
 
+const FORMAT_MAX_UNIT_INDEX_MAP: Record<UptimeFormat, number> = {
+  day: 0,
+  hour: 1,
+  minute: 2,
+  second: 3,
+}
+
 /** 字节格式化精度配置 */
 export interface ByteDecimalsConfig {
   /** B 精确位数，-1 为不显示此单位 */
@@ -35,6 +42,34 @@ export const DEFAULT_BYTE_DECIMALS: ByteDecimalsConfig = {
   GB: 1,
   TB: 2,
 }
+
+const BYTE_UNIT_MULTIPLIERS: Record<string, number> = {
+  b: 1,
+  byte: 1,
+  bytes: 1,
+  k: 1024,
+  kb: 1024,
+  kib: 1024,
+  kilobyte: 1024,
+  m: 1024 ** 2,
+  mb: 1024 ** 2,
+  mib: 1024 ** 2,
+  megabyte: 1024 ** 2,
+  g: 1024 ** 3,
+  gb: 1024 ** 3,
+  gib: 1024 ** 3,
+  gigabyte: 1024 ** 3,
+  t: 1024 ** 4,
+  tb: 1024 ** 4,
+  tib: 1024 ** 4,
+  terabyte: 1024 ** 4,
+  p: 1024 ** 5,
+  pb: 1024 ** 5,
+  pib: 1024 ** 5,
+  petabyte: 1024 ** 5,
+}
+const BYTE_UNIT_KEYS = Object.keys(BYTE_UNIT_MULTIPLIERS).sort((a, b) => b.length - a.length)
+const BYTE_UNIT_REGEX = new RegExp(`(${BYTE_UNIT_KEYS.join('|')})$`)
 
 export interface TrafficTelemetryLike {
   online?: boolean | null
@@ -126,11 +161,22 @@ export function calculateTrafficAndSpeedFromStatusMap(
   return calculateTrafficAndSpeedStats(Object.values(statusMap))
 }
 
+// 除法递推确定单位，避免 Math.log 在 1024 整数幂附近的浮点边界误差。
+function getByteUnitIndex(bytes: number): number {
+  let index = 0
+  let scaled = bytes
+  while (scaled >= 1024 && index < BYTE_UNITS.length - 1) {
+    scaled /= 1024
+    index++
+  }
+  return index
+}
+
 /**
  * 格式化字节数为分离的数值和单位（支持自定义精度配置）
  */
 export function formatBytesSplit(bytes: number, config?: ByteDecimalsConfig): { value: string, unit: string } {
-  const mergedConfig = { ...DEFAULT_BYTE_DECIMALS, ...config }
+  const mergedConfig = config === undefined ? DEFAULT_BYTE_DECIMALS : { ...DEFAULT_BYTE_DECIMALS, ...config }
 
   if (!Number.isFinite(bytes) || bytes <= 0) {
     if (mergedConfig.B === -1)
@@ -138,13 +184,7 @@ export function formatBytesSplit(bytes: number, config?: ByteDecimalsConfig): { 
     return { value: '0', unit: 'B' }
   }
 
-  // 除法递推确定单位，避免 Math.log 在 1023 整数幂附近的浮点边界争议
-  let i = 0
-  let scaled = bytes
-  while (scaled >= 1024 && i < BYTE_UNITS.length - 1) {
-    scaled /= 1024
-    i++
-  }
+  const i = getByteUnitIndex(bytes)
 
   const unitKey = BYTE_UNITS[i]
   const decimals = (unitKey === 'TB' || unitKey === 'PB') ? mergedConfig.TB : mergedConfig[unitKey as keyof ByteDecimalsConfig]
@@ -194,26 +234,19 @@ export function formatBytesWithConfig(bytes: number, config?: ByteDecimalsConfig
  */
 export function formatBytes(bytes: number, decimals?: number): string {
   if (decimals === undefined)
-    return formatBytesWithConfig(bytes, DEFAULT_BYTE_DECIMALS)
+    return formatBytesWithConfig(bytes)
 
   if (!Number.isFinite(bytes) || bytes <= 0)
     return '0 B'
 
-  // 与 formatBytesSplit 保持一致：除法递推确定单位，避免 1023 整数幂被 Math.log 浮点误差降级
-  let i = 0
-  let scaled = bytes
-  while (scaled >= 1024 && i < BYTE_UNITS.length - 1) {
-    scaled /= 1024
-    i++
-  }
+  const i = getByteUnitIndex(bytes)
   let value = (bytes / 1024 ** i).toFixed(decimals)
   let unit = BYTE_UNITS[i] ?? LAST_BYTE_UNIT
 
-  // 四舍五入后达到下一单位量级时升档，保持与 formatBytesSplit 一致的边界观感
   if (Number(value) >= 1024 && i < BYTE_UNITS.length - 1) {
-    i += 1
-    unit = BYTE_UNITS[i] ?? LAST_BYTE_UNIT
-    value = (bytes / 1024 ** i).toFixed(decimals)
+    const nextIndex = i + 1
+    unit = BYTE_UNITS[nextIndex] ?? LAST_BYTE_UNIT
+    value = (bytes / 1024 ** nextIndex).toFixed(decimals)
   }
 
   return `${value} ${unit}`
@@ -238,7 +271,7 @@ export function formatBytesPerSecondWithConfig(bytes: number, config?: ByteDecim
  * 格式化字节速率为可读单位（使用前后台统一精度配置）
  */
 export function formatBytesPerSecond(bytesPerSec: number): string {
-  return formatBytesPerSecondWithConfig(bytesPerSec, DEFAULT_BYTE_DECIMALS)
+  return formatBytesPerSecondWithConfig(bytesPerSec)
 }
 
 /**
@@ -248,40 +281,12 @@ export function stringToBytes(str: string): number {
   if (typeof str !== 'string' || str.length === 0) {
     return 0
   }
-  const units: Record<string, number> = {
-    b: 1,
-    byte: 1,
-    bytes: 1,
-    k: 1024,
-    kb: 1024,
-    kib: 1024,
-    kilobyte: 1024,
-    m: 1024 ** 2,
-    mb: 1024 ** 2,
-    mib: 1024 ** 2,
-    megabyte: 1024 ** 2,
-    g: 1024 ** 3,
-    gb: 1024 ** 3,
-    gib: 1024 ** 3,
-    gigabyte: 1024 ** 3,
-    t: 1024 ** 4,
-    tb: 1024 ** 4,
-    tib: 1024 ** 4,
-    terabyte: 1024 ** 4,
-    p: 1024 ** 5,
-    pb: 1024 ** 5,
-    pib: 1024 ** 5,
-    petabyte: 1024 ** 5,
-  }
-
-  const cleanStr = str.toLowerCase().replace(/,/g, '').replace(/\s/g, '')
-  const unitKeys = Object.keys(units).sort((a, b) => b.length - a.length)
-  const unitRegex = new RegExp(`(${unitKeys.join('|')})$`)
+  const cleanStr = str.toLowerCase().replace(/[,\s]/g, '')
 
   let unit = 'b'
   let numericPart = cleanStr
 
-  const match = cleanStr.match(unitRegex)
+  const match = cleanStr.match(BYTE_UNIT_REGEX)
   if (match && match[1]) {
     unit = match[1]
     numericPart = cleanStr.slice(0, cleanStr.length - unit.length)
@@ -297,7 +302,7 @@ export function stringToBytes(str: string): number {
     if (Number.isNaN(value)) {
       return 0
     }
-    const multiplier = units[unit] || 1
+    const multiplier = BYTE_UNIT_MULTIPLIERS[unit] || 1
     return Math.round(value * multiplier)
   }
   catch (error) {
@@ -313,14 +318,7 @@ export function formatUptimeWithFormat(seconds: number, format: UptimeFormat = '
   if (!seconds || seconds <= 0)
     return '0 秒'
 
-  const formatMaxUnitIndexMap: Record<UptimeFormat, number> = {
-    day: 0,
-    hour: 1,
-    minute: 2,
-    second: 3,
-  }
-
-  const maxUnitIndex = formatMaxUnitIndexMap[format]
+  const maxUnitIndex = FORMAT_MAX_UNIT_INDEX_MAP[format]
   const parts: string[] = []
   let remaining = seconds
 

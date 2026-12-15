@@ -1,4 +1,4 @@
-import { createRenderer, h, nextTick } from 'vue'
+import { createRenderer, h, nextTick, ref, shallowRef } from 'vue'
 import { createMemoryHistory, createRouter } from 'vue-router'
 
 // Use real RouterLink resolution, including encoded params and a non-root base.
@@ -48,11 +48,24 @@ const renderer = createRenderer({
 export async function mountNavigation(component, props) {
   const router = await createNodeRouter()
   const root = { children: [] }
-  const app = renderer.createApp({ render: () => h(component, props) })
+  const currentProps = shallowRef(props)
+  const componentRef = ref(null)
+  const app = renderer.createApp({
+    render: () => h(component, { ...currentProps.value, ref: componentRef }),
+  })
   app.use(router)
   app.mount(root)
   await nextTick()
-  return { root, router, unmount: () => app.unmount() }
+  return {
+    root,
+    router,
+    get componentInstance() { return componentRef.value },
+    async updateProps(patch) {
+      currentProps.value = { ...currentProps.value, ...patch }
+      await nextTick()
+    },
+    unmount: () => app.unmount(),
+  }
 }
 
 export function findElements(node, predicate) {

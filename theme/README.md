@@ -50,7 +50,6 @@ npm run preview
 | 提示系统 | vue-sonner（Toaster）            |
 | 图标     | @iconify/vue                     |
 | 图表     | vue-echarts                      |
-| 3D 地球  | cobe                             |
 | 实用工具 | @vueuse/core, dayjs              |
 
 ## 鸣谢与渊源

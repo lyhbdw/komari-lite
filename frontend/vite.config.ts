@@ -47,8 +47,6 @@ function localKomariThemePlugin(): Plugin {
 }
 
 export default defineConfig(({ mode }) => {
-  const buildTime = new Date().toISOString();
-
   // Supports configuring BASE_URL via environment variables, defaulting to the root path.
   const base: string = process.env.VITE_BASE_URL ? process.env.VITE_BASE_URL : '/';
   const baseConfig: UserConfig = {
@@ -58,13 +56,10 @@ export default defineConfig(({ mode }) => {
       react(),
       tailwindcss(),
     ],
-    define: {
-      __BUILD_TIME__: JSON.stringify(buildTime),
-    },
-      resolve: {
-        alias: [
-          { find: "@", replacement: path.resolve(__dirname, "./src") },
-          { find: "@radix-ui/themes", replacement: path.resolve(__dirname, "./src/components/ui/radix-shim.tsx") },
+    resolve: {
+      alias: [
+        { find: "@", replacement: path.resolve(__dirname, "./src") },
+        { find: "@radix-ui/themes", replacement: path.resolve(__dirname, "./src/components/ui/radix-shim.tsx") },
       ],
     },
     build: {

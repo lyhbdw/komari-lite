@@ -3,7 +3,6 @@ import NodePingSummary from '@/components/NodePingSummary.vue'
 
 const props = defineProps<{
   uuid: string
-  online: boolean
 }>()
 </script>
 
