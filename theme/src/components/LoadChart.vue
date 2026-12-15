@@ -312,6 +312,28 @@ const latestStatus = computed(() => {
   return data.at(-1) ?? null
 })
 
+const formattedLatestStatus = computed(() => {
+  const status = latestStatus.value
+  if (!status)
+    return null
+  return {
+    ram: status.ram == null ? null : formatBytesSplit(status.ram),
+    disk: status.disk == null ? null : formatBytesSplit(status.disk),
+    netOut: status.net_out == null ? null : formatBytesSplit(status.net_out),
+    netIn: status.net_in == null ? null : formatBytesSplit(status.net_in),
+  }
+})
+
+const formattedNodeInfo = computed(() => {
+  const info = nodeInfo.value
+  if (!info)
+    return null
+  return {
+    memTotal: info.mem_total ? formatBytesSplit(info.mem_total) : null,
+    diskTotal: info.disk_total ? formatBytesSplit(info.disk_total) : null,
+  }
+})
+
 // ==================== 工具函数 ====================
 
 function formatTime(time: string, showDate: boolean): string {
@@ -969,15 +991,15 @@ onUnmounted(() => {
               <span class="text-base font-bold">内存</span>
               <div class="text-xs flex gap-1 items-baseline font-mono tabular-nums">
                 <template v-if="latestStatus?.ram != null">
-                  <span>{{ formatBytesSplit(latestStatus.ram).value }}</span>
-                  <span>{{ formatBytesSplit(latestStatus.ram).unit }}</span>
+                  <span>{{ formattedLatestStatus?.ram?.value }}</span>
+                  <span>{{ formattedLatestStatus?.ram?.unit }}</span>
                 </template>
                 <span v-else>-</span>
                 <span>·</span>
                 <template v-if="nodeInfo?.mem_total">
                   <span>{{
-                    formatBytesSplit(nodeInfo.mem_total).value }}</span>
-                  <span>{{ formatBytesSplit(nodeInfo.mem_total).unit }}</span>
+                    formattedNodeInfo?.memTotal?.value }}</span>
+                  <span>{{ formattedNodeInfo?.memTotal?.unit }}</span>
                 </template>
                 <span v-else>-</span>
               </div>
@@ -998,14 +1020,14 @@ onUnmounted(() => {
               <span class="text-base font-bold">磁盘</span>
               <div class="text-xs flex gap-1 items-baseline font-mono tabular-nums">
                 <template v-if="latestStatus?.disk != null">
-                  <span>{{ formatBytesSplit(latestStatus.disk).value }}</span>
-                  <span>{{ formatBytesSplit(latestStatus.disk).unit }}</span>
+                  <span>{{ formattedLatestStatus?.disk?.value }}</span>
+                  <span>{{ formattedLatestStatus?.disk?.unit }}</span>
                 </template>
                 <span v-else>-</span>
                 <span>·</span>
                 <template v-if="nodeInfo?.disk_total">
-                  <span>{{ formatBytesSplit(nodeInfo.disk_total).value }}</span>
-                  <span>{{ formatBytesSplit(nodeInfo.disk_total).unit }}</span>
+                  <span>{{ formattedNodeInfo?.diskTotal?.value }}</span>
+                  <span>{{ formattedNodeInfo?.diskTotal?.unit }}</span>
                 </template>
                 <span v-else>-</span>
               </div>
@@ -1028,16 +1050,16 @@ onUnmounted(() => {
                 <span class="flex flex-row items-center justify-center gap-0.5">
                   <Icon icon="tabler:chevron-up" width="12" height="12" class="text-emerald-500" />
                   <template v-if="latestStatus?.net_out != null">
-                    {{ formatBytesSplit(latestStatus.net_out).value }}
-                    {{ formatBytesSplit(latestStatus.net_out).unit }}/s
+                    {{ formattedLatestStatus?.netOut?.value }}
+                    {{ formattedLatestStatus?.netOut?.unit }}/s
                   </template>
                   <template v-else>-</template>
                 </span>
                 <span class="flex flex-row items-center justify-center gap-0.5">
                   <Icon icon="tabler:chevron-down" width="12" height="12" class="text-sky-500" />
                   <template v-if="latestStatus?.net_in != null">
-                    {{ formatBytesSplit(latestStatus.net_in).value }}
-                    {{ formatBytesSplit(latestStatus.net_in).unit }}/s
+                    {{ formattedLatestStatus?.netIn?.value }}
+                    {{ formattedLatestStatus?.netIn?.unit }}/s
                   </template>
                   <template v-else>-</template>
                 </span>

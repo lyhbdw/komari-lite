@@ -79,13 +79,10 @@ watch(
   { immediate: true },
 )
 
-function isNodeMatchSearch(node: typeof nodesStore.nodes[number], search: string): boolean {
-  if (!search.trim())
-    return true
-  const lowerSearch = search.toLowerCase().trim()
+function isNodeMatchSearch(node: typeof nodesStore.nodes[number], search: string, lowerSearch: string): boolean {
   if (node.name.toLowerCase().includes(lowerSearch))
     return true
-  if (node.region && isRegionMatch(node.region, search))
+  if (node.region && isRegionMatch(node.region, search, lowerSearch))
     return true
   if (node.os && node.os.toLowerCase().includes(lowerSearch))
     return true
@@ -110,34 +107,45 @@ const nodeList = computed(() => {
   let filtered = groupNodeList.value
 
   // 搜索关键字过滤
-  if (debouncedSearchText.value.trim()) {
-    filtered = filtered.filter(n => isNodeMatchSearch(n, debouncedSearchText.value))
+  const search = debouncedSearchText.value
+  const trimmedSearch = search.trim()
+  if (trimmedSearch) {
+    const lowerSearch = trimmedSearch.toLowerCase()
+    filtered = filtered.filter(n => isNodeMatchSearch(n, search, lowerSearch))
   }
 
   // 排序逻辑
-  return [...filtered].sort((a, b) => {
-    if (currentSort.value === 'expiry') {
-      const da = a.expired_at ? getDaysUntilExpired(a.expired_at) : 99999
-      const db = b.expired_at ? getDaysUntilExpired(b.expired_at) : 99999
-      return da - db
-    }
-    if (currentSort.value === 'cost_desc') {
-      const ca = financeHelper.calculateMonthlyAverageCostCNY(a, sharedExchangeRates.value)
-      const cb = financeHelper.calculateMonthlyAverageCostCNY(b, sharedExchangeRates.value)
-      return cb - ca
-    }
-    if (currentSort.value === 'cost_asc') {
-      const ca = financeHelper.calculateMonthlyAverageCostCNY(a, sharedExchangeRates.value)
-      const cb = financeHelper.calculateMonthlyAverageCostCNY(b, sharedExchangeRates.value)
-      return ca - cb
-    }
-    if (currentSort.value === 'traffic') {
-      const ta = getTrafficUsedPercentage(a)
-      const tb = getTrafficUsedPercentage(b)
-      return tb - ta
-    }
+  const sortMode = currentSort.value
+  if (sortMode === 'default') {
     // 默认稳定排序：在线节点在前、离线节点在后，组内保持原有顺序
-    return (a.online === b.online ? 0 : a.online ? -1 : 1)
+    return [...filtered].sort((a, b) => (a.online === b.online ? 0 : a.online ? -1 : 1))
+  }
+
+  // Sorting one row cannot change its order, so skip all derived-key work.
+  if (filtered.length < 2)
+    return [...filtered]
+
+  const isCostSort = sortMode === 'cost_desc' || sortMode === 'cost_asc'
+  const exchangeRates = isCostSort ? sharedExchangeRates.value : undefined
+  const sortKeyByNode = new Map<typeof filtered[number], number>()
+  for (const node of filtered) {
+    let sortKey: number
+    if (sortMode === 'expiry') {
+      sortKey = node.expired_at ? getDaysUntilExpired(node.expired_at) : 99999
+    }
+    else if (isCostSort) {
+      sortKey = financeHelper.calculateMonthlyAverageCostCNY(node, exchangeRates!)
+    }
+    else {
+      sortKey = getTrafficUsedPercentage(node)
+    }
+    sortKeyByNode.set(node, sortKey)
+  }
+
+  const descending = sortMode === 'cost_desc' || sortMode === 'traffic'
+  return [...filtered].sort((a, b) => {
+    const difference = sortKeyByNode.get(a)! - sortKeyByNode.get(b)!
+    return descending ? -difference : difference
   })
 })
 

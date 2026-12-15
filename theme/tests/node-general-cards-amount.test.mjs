@@ -105,3 +105,12 @@ test('FOLLOWUP-780 keeps the rendered finance amount compact in the half-width s
       assert.equal(fontSizeAt(css, metric.value, width), width < 768 ? 16 : 24, `${metric.label} must keep its existing font size at ${width}px`)
   }
 })
+
+test('summary resource totals use one node pass for memory and disk', async () => {
+  const source = await readFile(resolve(root, 'src/components/NodeGeneralCards.vue'), 'utf8')
+  assert.equal(
+    (source.match(/for \(const node of summaryNodes\.value\)/g) ?? []).length,
+    1,
+    'memory and disk totals should share one summary-nodes pass',
+  )
+})

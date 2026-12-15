@@ -177,6 +177,64 @@ class Fixture(unittest.TestCase):
         return Path(result.stdout.splitlines()[-1])
 
 
+class InstallerUrlTests(Fixture):
+    def test_install_flow_uses_the_latest_stable_binary_url(self):
+        source = (REPO / "install-komari.sh").read_text().split("# Main execution")[0]
+        harness = self.root / "installer-url-harness.sh"
+        harness.write_text(
+            source + "\nselect_channel\nget_download_url amd64\nget_download_url arm64\n"
+        )
+        result = subprocess.run(
+            ["bash", str(harness)], cwd=self.root, env=self.env,
+            text=True, capture_output=True, timeout=20,
+        )
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        for arch in ("amd64", "arm64"):
+            with self.subTest(arch=arch):
+                self.assertIn(
+                    f"https://github.com/lyhbdw/komari-lite/releases/latest/download/komari-linux-{arch}",
+                    result.stdout,
+                )
+
+    def test_installer_has_no_snapshot_release_lookup_path(self):
+        source = (REPO / "install-komari.sh").read_text()
+        for marker in ("channel_snapshot)", "channel_name_snapshot)", "fetch_snapshot)", "latest_snapshot"):
+            with self.subTest(marker=marker):
+                self.assertNotIn(marker, source)
+
+
+class InstallerArchitectureTests(Fixture):
+    def _run_detect_arch(self, architecture):
+        source = (REPO / "install-komari.sh").read_text().split("# Main execution")[0]
+        harness = self.root / "installer-arch-harness.sh"
+        harness.write_text(source + "\ndetect_arch\n")
+        uname = self.bin / "uname"
+        uname.write_text('#!/bin/sh\nprintf "%s\\n" "$TEST_ARCH"\n')
+        uname.chmod(0o755)
+        env = self.env | {"TEST_ARCH": architecture}
+        return subprocess.run(
+            ["bash", str(harness)], cwd=self.root, env=env,
+            text=True, capture_output=True, timeout=20,
+        )
+
+    def test_detect_arch_maps_supported_architectures(self):
+        for source_arch, expected in (("x86_64", "amd64"), ("aarch64", "arm64")):
+            with self.subTest(source_arch=source_arch):
+                result = self._run_detect_arch(source_arch)
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                self.assertEqual(result.stdout.strip(), expected)
+
+    def test_detect_arch_rejects_unsupported_architecture(self):
+        result = self._run_detect_arch("mips64")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("不支持的架构：mips64", result.stdout)
+
+    def test_detect_arch_uses_one_unsupported_path(self):
+        source = (REPO / "install-komari.sh").read_text()
+        body = source.split("detect_arch() {", 1)[1].split("\n}", 1)[0]
+        self.assertEqual(body.count('log_error "$(msg unsupported_arch "$arch")"'), 1)
+
+
 class BackupRestoreTests(Fixture):
     def test_backup_cleanup_owns_only_its_namespace(self):
         keep = ['pre-restore-20000101T000000Z', '.restore-active', '.operator-private', 'manual-snapshot']

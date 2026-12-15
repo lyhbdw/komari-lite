@@ -368,10 +368,10 @@ export function getRegionDisplayName(region: string, language: 'en' | 'zh' = 'zh
 }
 
 /**
- * 检查地区字段是否匹配搜索词
+ * 检查地区字段是否匹配搜索词；调用方已规范化时可提供小写查询词复用。
  */
-export function isRegionMatch(regionEmoji: string, searchTerm: string): boolean {
-  const lowerSearchTerm = searchTerm.toLowerCase().trim()
+export function isRegionMatch(regionEmoji: string, searchTerm: string, normalizedSearchTerm?: string): boolean {
+  const lowerSearchTerm = normalizedSearchTerm ?? searchTerm.toLowerCase().trim()
   if (!lowerSearchTerm)
     return true
 

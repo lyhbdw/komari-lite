@@ -181,6 +181,22 @@ class WorkflowContractTests(unittest.TestCase):
                     with self.subTest(workflow=filename, command=line.strip()):
                         self.assertIn("-tags nomsgpack,sqlite_omit_load_extension", line)
 
+    def test_main_docker_context_is_restricted_to_runtime_inputs(self):
+        rules = [
+            line.strip()
+            for line in (REPO / ".dockerignore").read_text().splitlines()
+            if line.strip() and not line.lstrip().startswith("#")
+        ]
+        self.assertEqual(rules, ["*", "!Dockerfile", "!.dockerignore", "!komari-linux-*"])
+        dockerfile = (REPO / "Dockerfile").read_text()
+        self.assertIn(
+            "COPY --chmod=755 komari-${TARGETOS}-${TARGETARCH} /app/komari",
+            dockerfile,
+        )
+        for filename in ("release.yml", "snapshot.yml", "release-docker.yml", "docker-publish.yml"):
+            with self.subTest(workflow=filename):
+                self.assertIn("context: .", self.read(filename))
+
     def test_gate_tests_and_typebuilds_both_frontends(self):
         text = self.read("ci-gate.yml")
         self.assertIn("working-directory: frontend", text)
@@ -305,6 +321,28 @@ class WorkflowContractTests(unittest.TestCase):
         for filename in ("release.yml", "snapshot.yml", "release-docker.yml", "docker-publish.yml"):
             with self.subTest(workflow=filename):
                 self.assertIn("OCI_VERSION=", self.read(filename))
+
+    def test_current_binary_workflows_use_expected_linux_matrix_and_suffixless_name_template(self):
+        expected_arches = {"amd64", "arm64"}
+        expected_names = {f"komari-linux-{arch}" for arch in expected_arches}
+        for filename in ("build.yml", "release.yml", "snapshot.yml"):
+            with self.subTest(workflow=filename):
+                text = self.read(filename)
+                self.assertRegex(text, r"(?m)^        goos: \[linux\]\s*$")
+                self.assertIn("BINARY_NAME=komari-${{ matrix.goos }}-${{ matrix.goarch }}", text)
+                matrix_arches = re.search(r"(?m)^        goarch: \[([^]]+)\]\s*$", text)
+                self.assertIsNotNone(matrix_arches, "workflow must declare a bounded architecture matrix")
+                if matrix_arches is None:
+                    continue
+                actual_arches = {item.strip() for item in matrix_arches.group(1).split(",")}
+                self.assertEqual(expected_arches, actual_arches)
+                names = {f"komari-linux-{arch}" for arch in actual_arches}
+                self.assertEqual(expected_names, names)
+
+    def test_current_binary_workflows_drop_unused_executable_extension_fallback(self):
+        for filename in ("build.yml", "release.yml", "snapshot.yml"):
+            with self.subTest(workflow=filename):
+                self.assertNotIn("binary_extension", self.read(filename))
 
 
 if __name__ == "__main__":

@@ -52,6 +52,44 @@ const columns: ColumnConfig[] = [
 const sortKey = ref<string>('')
 const sortDir = ref<1 | -1>(1)
 
+interface NodeMetrics {
+  memPercentage: number
+  diskPercentage: number
+  trafficUsed: number
+  trafficUsedPercentage: number
+  hasTrafficLimit: boolean
+  customTags: string[]
+}
+
+const EMPTY_NODE_METRICS: NodeMetrics = {
+  memPercentage: 0,
+  diskPercentage: 0,
+  trafficUsed: 0,
+  trafficUsedPercentage: 0,
+  hasTrafficLimit: false,
+  customTags: [],
+}
+
+const nodeMetricsByUuid = computed(() => {
+  const metrics = new Map<string, NodeMetrics>()
+  for (const node of props.nodes) {
+    const trafficUsed = getTrafficUsed(node)
+    metrics.set(node.uuid, {
+      memPercentage: getMemPercentage(node),
+      diskPercentage: getDiskPercentage(node),
+      trafficUsed,
+      trafficUsedPercentage: getTrafficUsedPercentage(node, trafficUsed),
+      hasTrafficLimit: showTrafficProgress(node),
+      customTags: getCustomTags(node),
+    })
+  }
+  return metrics
+})
+
+function getNodeMetrics(node: NodeData): NodeMetrics {
+  return nodeMetricsByUuid.value.get(node.uuid) ?? EMPTY_NODE_METRICS
+}
+
 function handleSort(col: ColumnConfig) {
   if (!col.sortable)
     return
@@ -70,6 +108,12 @@ const sortedNodes = computed(() => {
   const dir = sortDir.value
   if (!key)
     return nodes
+  if (key === 'name' || key === 'os') {
+    return nodes
+      .map(node => ({ node, value: (node[key] || '').toLowerCase() }))
+      .sort((a, b) => dir * (a.value < b.value ? -1 : a.value > b.value ? 1 : 0))
+      .map(({ node }) => node)
+  }
   return nodes.sort((a, b) => {
     switch (key) {
       case 'status': return dir * ((a.online ? 1 : 0) - (b.online ? 1 : 0))
@@ -78,21 +122,11 @@ const sortedNodes = computed(() => {
         const vb = (b.region || '').toLowerCase()
         return dir * (va < vb ? -1 : va > vb ? 1 : 0)
       }
-      case 'name': {
-        const va = (a.name || '').toLowerCase()
-        const vb = (b.name || '').toLowerCase()
-        return dir * (va < vb ? -1 : va > vb ? 1 : 0)
-      }
-      case 'os': {
-        const va = (a.os || '').toLowerCase()
-        const vb = (b.os || '').toLowerCase()
-        return dir * (va < vb ? -1 : va > vb ? 1 : 0)
-      }
       case 'cpu': return dir * ((a.cpu ?? 0) - (b.cpu ?? 0))
-      case 'mem': return dir * (getMemPercentage(a) - getMemPercentage(b))
-      case 'disk': return dir * (getDiskPercentage(a) - getDiskPercentage(b))
+      case 'mem': return dir * (getNodeMetrics(a).memPercentage - getNodeMetrics(b).memPercentage)
+      case 'disk': return dir * (getNodeMetrics(a).diskPercentage - getNodeMetrics(b).diskPercentage)
       case 'traffic':
-        return dir * (getTrafficUsedPercentage(a) - getTrafficUsedPercentage(b))
+        return dir * (getNodeMetrics(a).trafficUsedPercentage - getNodeMetrics(b).trafficUsedPercentage)
       case 'rate':
         return dir * (((a.net_out ?? 0) + (a.net_in ?? 0)) - ((b.net_out ?? 0) + (b.net_in ?? 0)))
       default: return 0
@@ -219,9 +253,9 @@ function getPossibleChinaLabel(node: NodeData): string {
                   >
                     {{ node.name }}
                   </RouterLink>
-                  <template v-if="getCustomTags(node).length > 0">
+                  <template v-if="getNodeMetrics(node).customTags.length > 0">
                     <Badge
-                      v-for="(tag, tagIndex) in getCustomTags(node)" :key="tagIndex" variant="outline"
+                      v-for="(tag, tagIndex) in getNodeMetrics(node).customTags" :key="tagIndex" variant="outline"
                       class="!text-[10px] rounded font-medium text-foreground/80 dark:text-muted-foreground border-border/80 bg-muted/40 px-1 py-0 shrink-0"
                     >
                       {{ tag }}
@@ -240,20 +274,22 @@ function getPossibleChinaLabel(node: NodeData): string {
                       {{ formatUptime(node.uptime ?? 0, 'day') }}
                     </span>
                   </DataTooltip>
-                  <DataTooltip
-                    v-if="getPriceTags(node, appStore.lang).length > 0" placement="left"
-                    :content="formatDateTime(node.expired_at, 'YYYY-MM-DD')"
-                    content-class="whitespace-nowrap right-0 mr-0"
-                  >
-                    <div class="truncate">
-                      <template v-for="(tag, tagIndex) in getPriceTags(node, appStore.lang)" :key="tagIndex">
-                        <span class="mx-1">·</span>
-                        <span :class="tag.highlight ? getRemainingTimeTagClass(node) : ''">
-                          {{ tag.text }}
-                        </span>
-                      </template>
-                    </div>
-                  </DataTooltip>
+                  <template v-for="priceTags in [getPriceTags(node, appStore.lang)]" :key="node.uuid">
+                    <DataTooltip
+                      v-if="priceTags.length > 0" placement="left"
+                      :content="formatDateTime(node.expired_at, 'YYYY-MM-DD')"
+                      content-class="whitespace-nowrap right-0 mr-0"
+                    >
+                      <div class="truncate">
+                        <template v-for="(tag, tagIndex) in priceTags" :key="tagIndex">
+                          <span class="mx-1">·</span>
+                          <span :class="tag.highlight ? getRemainingTimeTagClass(node) : ''">
+                            {{ tag.text }}
+                          </span>
+                        </template>
+                      </div>
+                    </DataTooltip>
+                  </template>
                 </div>
                 <Badge
                   variant="outline"
@@ -270,7 +306,6 @@ function getPossibleChinaLabel(node: NodeData): string {
               <div v-else-if="col.key === 'networks'" class="flex flex-col gap-0.5">
                 <NodePingListCell
                   :uuid="node.uuid"
-                  :online="node.online"
                   role="button"
                   tabindex="0"
                   class="outline-none"
@@ -307,16 +342,16 @@ function getPossibleChinaLabel(node: NodeData): string {
                 <DataTooltip placement="top" class="block" :content-class="[!node.swap && '!hidden']">
                   <div class="space-y-1">
                     <div class="text-[10px] text-muted-foreground truncate font-mono tabular-nums text-right">
-                      <span class="inline group-hover:hidden font-medium" :class="getStatusTextClass(getMemPercentage(node))">
-                        {{ getMemPercentage(node).toFixed(1) }}%
+                      <span class="inline group-hover:hidden font-medium" :class="getStatusTextClass(getNodeMetrics(node).memPercentage)">
+                        {{ getNodeMetrics(node).memPercentage.toFixed(1) }}%
                       </span>
                       <span class="hidden group-hover:inline">
                         {{ formatBytes(node.ram ?? 0) }} / {{ formatBytes(node.mem_total ?? 0) }}
                       </span>
                     </div>
                     <ProgressThin
-                      :percentage="getMemPercentage(node)"
-                      :status="getStatus(getMemPercentage(node))" :height="4"
+                      :percentage="getNodeMetrics(node).memPercentage"
+                      :status="getStatus(getNodeMetrics(node).memPercentage)" :height="4"
                     />
                   </div>
                   <template #content>
@@ -332,16 +367,16 @@ function getPossibleChinaLabel(node: NodeData): string {
               <div v-else-if="col.key === 'disk'" class="group text-right">
                 <div class="space-y-1">
                   <div class="text-[10px] text-muted-foreground truncate font-mono tabular-nums text-right">
-                    <span class="inline group-hover:hidden font-medium" :class="getStatusTextClass(getDiskPercentage(node))">
-                      {{ getDiskPercentage(node).toFixed(1) }}%
+                    <span class="inline group-hover:hidden font-medium" :class="getStatusTextClass(getNodeMetrics(node).diskPercentage)">
+                      {{ getNodeMetrics(node).diskPercentage.toFixed(1) }}%
                     </span>
                     <span class="hidden group-hover:inline">
                       {{ formatBytes(node.disk ?? 0) }} / {{ formatBytes(node.disk_total ?? 0) }}
                     </span>
                   </div>
                   <ProgressThin
-                    :percentage="getDiskPercentage(node)"
-                    :status="getStatus(getDiskPercentage(node))" :height="4"
+                    :percentage="getNodeMetrics(node).diskPercentage"
+                    :status="getStatus(getNodeMetrics(node).diskPercentage)" :height="4"
                   />
                 </div>
               </div>
@@ -351,19 +386,19 @@ function getPossibleChinaLabel(node: NodeData): string {
                 <DataTooltip placement="top" class="flex items-center gap-2" content-class="mb-1.5">
                   <div class="space-y-1 w-full">
                     <div class="text-[10px] text-muted-foreground truncate font-mono tabular-nums text-right">
-                      <span v-if="showTrafficProgress(node)" class="inline group-hover:hidden">
-                        {{ getTrafficUsedPercentage(node).toFixed(1) }}%
+                      <span v-if="getNodeMetrics(node).hasTrafficLimit" class="inline group-hover:hidden">
+                        {{ getNodeMetrics(node).trafficUsedPercentage.toFixed(1) }}%
                       </span>
                       <span v-else class="inline group-hover:hidden">
-                        {{ formatBytes(getTrafficUsed(node)) }} / ∞
+                        {{ formatBytes(getNodeMetrics(node).trafficUsed) }} / ∞
                       </span>
-                      <span v-if="showTrafficProgress(node)" class="hidden group-hover:inline">
-                        {{ formatBytes(getTrafficUsed(node)) }} /
+                      <span v-if="getNodeMetrics(node).hasTrafficLimit" class="hidden group-hover:inline">
+                        {{ formatBytes(getNodeMetrics(node).trafficUsed) }} /
                         {{ formatBytes(node.traffic_limit) }}
                       </span>
                     </div>
                     <TrafficProgress
-                      v-if="showTrafficProgress(node)"
+                      v-if="getNodeMetrics(node).hasTrafficLimit"
                       :upload="node.net_total_up ?? 0" :download="node.net_total_down ?? 0"
                       :traffic-limit="node.traffic_limit" :traffic-limit-type="(node.traffic_limit_type || 'sum')"
                       height="4px"

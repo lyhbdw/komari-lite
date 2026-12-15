@@ -68,30 +68,24 @@ const formattedSpeedDown = computed(() => formatBytesPerSecondSplit(trafficAndSp
 
 // ==================== 内存 / 硬盘 汇总 ====================
 // 离线节点的 ram / disk 为 0，不影响 used 求和；mem_total / disk_total 是静态库存信息，按全量统计
-const totalMemory = computed(() => {
-  let used = 0
-  let total = 0
+const resourceTotals = computed(() => {
+  let memoryUsed = 0
+  let memoryTotal = 0
+  let diskUsed = 0
+  let diskTotal = 0
   for (const node of summaryNodes.value) {
-    used += node.ram || 0
-    total += node.mem_total || 0
+    memoryUsed += node.ram || 0
+    memoryTotal += node.mem_total || 0
+    diskUsed += node.disk || 0
+    diskTotal += node.disk_total || 0
   }
-  return { used, total }
+  return { memoryUsed, memoryTotal, diskUsed, diskTotal }
 })
 
-const totalDisk = computed(() => {
-  let used = 0
-  let total = 0
-  for (const node of summaryNodes.value) {
-    used += node.disk || 0
-    total += node.disk_total || 0
-  }
-  return { used, total }
-})
-
-const formattedMemoryUsed = computed(() => formatBytesSplit(totalMemory.value.used, appStore.byteDecimals))
-const formattedMemoryTotal = computed(() => formatBytesSplit(totalMemory.value.total, appStore.byteDecimals))
-const formattedDiskUsed = computed(() => formatBytesSplit(totalDisk.value.used, appStore.byteDecimals))
-const formattedDiskTotal = computed(() => formatBytesSplit(totalDisk.value.total, appStore.byteDecimals))
+const formattedMemoryUsed = computed(() => formatBytesSplit(resourceTotals.value.memoryUsed, appStore.byteDecimals))
+const formattedMemoryTotal = computed(() => formatBytesSplit(resourceTotals.value.memoryTotal, appStore.byteDecimals))
+const formattedDiskUsed = computed(() => formatBytesSplit(resourceTotals.value.diskUsed, appStore.byteDecimals))
+const formattedDiskTotal = computed(() => formatBytesSplit(resourceTotals.value.diskTotal, appStore.byteDecimals))
 
 const remainingValueCNY = computed(() => {
   return financeHelper.calculateTotalRemainingValueCNY(summaryNodes.value, exchangeRates.value, excludeFreeNodes.value)

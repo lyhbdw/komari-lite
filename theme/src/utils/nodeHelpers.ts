@@ -31,11 +31,10 @@ export function getTrafficUsed(node: NodeData): number {
   return calculateTrafficUsed(net_total_up, net_total_down, traffic_limit_type)
 }
 
-export function getTrafficUsedPercentage(node: NodeData): number {
+export function getTrafficUsedPercentage(node: NodeData, used?: number): number {
   if (node.traffic_limit <= 0)
     return 0
-  const used = getTrafficUsed(node)
-  return Math.min((used / node.traffic_limit) * 100, 100)
+  return Math.min(((used ?? getTrafficUsed(node)) / node.traffic_limit) * 100, 100)
 }
 
 export function getPriceTags(node: NodeData, lang: 'zh-CN' | 'en-US'): PriceTagItem[] {
