@@ -13,6 +13,13 @@ const TIME_UNITS = [
 /** 运行时间格式化精度类型 */
 export type UptimeFormat = 'day' | 'hour' | 'minute' | 'second'
 
+const FORMAT_MAX_UNIT_INDEX_MAP: Record<UptimeFormat, number> = {
+  day: 0,
+  hour: 1,
+  minute: 2,
+  second: 3,
+}
+
 /** 字节格式化精度配置 */
 export interface ByteDecimalsConfig {
   /** B 精确位数，-1 为不显示此单位 */
@@ -35,6 +42,34 @@ export const DEFAULT_BYTE_DECIMALS: ByteDecimalsConfig = {
   GB: 1,
   TB: 2,
 }
+
+const BYTE_UNIT_MULTIPLIERS: Record<string, number> = {
+  b: 1,
+  byte: 1,
+  bytes: 1,
+  k: 1024,
+  kb: 1024,
+  kib: 1024,
+  kilobyte: 1024,
+  m: 1024 ** 2,
+  mb: 1024 ** 2,
+  mib: 1024 ** 2,
+  megabyte: 1024 ** 2,
+  g: 1024 ** 3,
+  gb: 1024 ** 3,
+  gib: 1024 ** 3,
+  gigabyte: 1024 ** 3,
+  t: 1024 ** 4,
+  tb: 1024 ** 4,
+  tib: 1024 ** 4,
+  terabyte: 1024 ** 4,
+  p: 1024 ** 5,
+  pb: 1024 ** 5,
+  pib: 1024 ** 5,
+  petabyte: 1024 ** 5,
+}
+const BYTE_UNIT_KEYS = Object.keys(BYTE_UNIT_MULTIPLIERS).sort((a, b) => b.length - a.length)
+const BYTE_UNIT_REGEX = new RegExp(`(${BYTE_UNIT_KEYS.join('|')})$`)
 
 export interface TrafficTelemetryLike {
   online?: boolean | null
@@ -130,7 +165,7 @@ export function calculateTrafficAndSpeedFromStatusMap(
  * 格式化字节数为分离的数值和单位（支持自定义精度配置）
  */
 export function formatBytesSplit(bytes: number, config?: ByteDecimalsConfig): { value: string, unit: string } {
-  const mergedConfig = { ...DEFAULT_BYTE_DECIMALS, ...config }
+  const mergedConfig = config === undefined ? DEFAULT_BYTE_DECIMALS : { ...DEFAULT_BYTE_DECIMALS, ...config }
 
   if (!Number.isFinite(bytes) || bytes <= 0) {
     if (mergedConfig.B === -1)
@@ -248,40 +283,12 @@ export function stringToBytes(str: string): number {
   if (typeof str !== 'string' || str.length === 0) {
     return 0
   }
-  const units: Record<string, number> = {
-    b: 1,
-    byte: 1,
-    bytes: 1,
-    k: 1024,
-    kb: 1024,
-    kib: 1024,
-    kilobyte: 1024,
-    m: 1024 ** 2,
-    mb: 1024 ** 2,
-    mib: 1024 ** 2,
-    megabyte: 1024 ** 2,
-    g: 1024 ** 3,
-    gb: 1024 ** 3,
-    gib: 1024 ** 3,
-    gigabyte: 1024 ** 3,
-    t: 1024 ** 4,
-    tb: 1024 ** 4,
-    tib: 1024 ** 4,
-    terabyte: 1024 ** 4,
-    p: 1024 ** 5,
-    pb: 1024 ** 5,
-    pib: 1024 ** 5,
-    petabyte: 1024 ** 5,
-  }
-
   const cleanStr = str.toLowerCase().replace(/,/g, '').replace(/\s/g, '')
-  const unitKeys = Object.keys(units).sort((a, b) => b.length - a.length)
-  const unitRegex = new RegExp(`(${unitKeys.join('|')})$`)
 
   let unit = 'b'
   let numericPart = cleanStr
 
-  const match = cleanStr.match(unitRegex)
+  const match = cleanStr.match(BYTE_UNIT_REGEX)
   if (match && match[1]) {
     unit = match[1]
     numericPart = cleanStr.slice(0, cleanStr.length - unit.length)
@@ -297,7 +304,7 @@ export function stringToBytes(str: string): number {
     if (Number.isNaN(value)) {
       return 0
     }
-    const multiplier = units[unit] || 1
+    const multiplier = BYTE_UNIT_MULTIPLIERS[unit] || 1
     return Math.round(value * multiplier)
   }
   catch (error) {
@@ -313,14 +320,7 @@ export function formatUptimeWithFormat(seconds: number, format: UptimeFormat = '
   if (!seconds || seconds <= 0)
     return '0 秒'
 
-  const formatMaxUnitIndexMap: Record<UptimeFormat, number> = {
-    day: 0,
-    hour: 1,
-    minute: 2,
-    second: 3,
-  }
-
-  const maxUnitIndex = formatMaxUnitIndexMap[format]
+  const maxUnitIndex = FORMAT_MAX_UNIT_INDEX_MAP[format]
   const parts: string[] = []
   let remaining = seconds
 
@@ -428,12 +428,13 @@ export function getResolvedTheme(mode: ThemeMode): 'light' | 'dark' {
   return 'light'
 }
 
+const NEXT_THEME_MODE_MAP: Record<ThemeMode, ThemeMode> = {
+  auto: 'light',
+  light: 'dark',
+  dark: 'auto',
+}
+
 export function getNextThemeMode(current: unknown): ThemeMode {
-  const nextMode: Record<ThemeMode, ThemeMode> = {
-    auto: 'light',
-    light: 'dark',
-    dark: 'auto',
-  }
   const normalized = isValidThemeMode(current) ? current : 'auto'
-  return nextMode[normalized]
+  return NEXT_THEME_MODE_MAP[normalized]
 }
