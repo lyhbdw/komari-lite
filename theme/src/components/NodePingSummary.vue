@@ -37,14 +37,22 @@ function handleNetworkClick(event: MouseEvent) {
   emitClick()
 }
 
+function networkLossValue(loss: number) {
+  return `${loss.toFixed(1)}%`
+}
+
 function networkLossLabel(loss: number) {
-  return appStore.lang === 'zh-CN' ? `丢包 ${loss.toFixed(1)}%` : `${loss.toFixed(1)}% loss`
+  return appStore.lang === 'zh-CN' ? `丢包 ${networkLossValue(loss)}` : `${networkLossValue(loss)} loss`
 }
 
 function networkAriaLabel(net: { name: string, latency: string, loss: number }) {
   return appStore.lang === 'zh-CN'
-    ? `${net.name} ${net.latency}，${networkLossLabel(net.loss)}`
-    : `${net.name} ${net.latency}, ${networkLossLabel(net.loss)}`
+    ? `${net.name}，延迟 ${net.latency}，${networkLossLabel(net.loss)}`
+    : `${net.name}, latency ${net.latency}, ${networkLossLabel(net.loss)}`
+}
+
+function networkLatencyHeading(label: string) {
+  return appStore.lang === 'zh-CN' ? `${label} · 延迟` : `${label} · Latency`
 }
 </script>
 
@@ -105,28 +113,40 @@ function networkAriaLabel(net: { name: string, latency: string, loss: number }) 
         :key="net.taskId"
         :type="interactive ? 'button' : undefined"
         :aria-label="networkAriaLabel(net)"
-        class="flex w-full flex-col gap-1 text-left" :class="[
+        class="grid w-full grid-cols-2 gap-2 text-left" :class="[
           interactive && 'cursor-pointer rounded-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
         ]"
         @click="handleNetworkClick"
       >
-        <span class="flex items-center justify-between gap-2 leading-none">
-          <span class="truncate tracking-wide text-muted-foreground font-medium text-[11px]">{{ net.label }}</span>
-          <span class="flex items-baseline gap-1.5">
-            <span class="font-medium font-mono tabular-nums text-[11px]" :class="net.toneClass">{{ net.latency }}</span>
-            <span class="shrink-0 text-muted-foreground/65 font-mono tabular-nums text-[9px]">{{ networkLossLabel(net.loss) }}</span>
+        <span data-ping-metric="latency" class="flex min-w-0 flex-col gap-1 rounded-md bg-muted/20 px-1.5 py-1">
+          <span class="flex items-center justify-between gap-1 leading-none">
+            <span class="truncate tracking-wide text-muted-foreground font-medium text-[11px]">{{ networkLatencyHeading(net.label) }}</span>
+            <span class="shrink-0 font-medium font-mono tabular-nums text-[11px]" :class="net.toneClass">{{ net.latency }}</span>
+          </span>
+          <span
+            class="grid h-[6px] w-full items-stretch gap-[1px]"
+            :style="{ gridTemplateColumns: `repeat(${net.latencyBars.length}, minmax(0, 1fr))` }"
+          >
+            <span
+              v-for="bar in net.latencyBars" :key="bar.key"
+              class="block h-full w-full rounded-[1px]" :class="bar.className" :title="bar.tooltip"
+            />
           </span>
         </span>
-        <span
-          class="grid h-[6px] w-full items-stretch gap-[1px]"
-          :style="{ gridTemplateColumns: `repeat(${net.bars.length}, minmax(0, 1fr))` }"
-        >
+        <span data-ping-metric="loss" class="flex min-w-0 flex-col gap-1 rounded-md bg-muted/20 px-1.5 py-1">
+          <span class="flex items-center justify-between gap-1 leading-none">
+            <span class="truncate tracking-wide text-muted-foreground font-medium text-[11px]">{{ appStore.lang === 'zh-CN' ? '丢包' : 'Loss' }}</span>
+            <span class="shrink-0 text-muted-foreground font-mono tabular-nums text-[11px]">{{ networkLossValue(net.loss) }}</span>
+          </span>
           <span
-            v-for="bar in net.bars" :key="bar.key"
-            class="block h-full w-full rounded-[1px]"
-            :class="bar.className"
-            :title="bar.tooltip"
-          />
+            class="grid h-[6px] w-full items-stretch gap-[1px]"
+            :style="{ gridTemplateColumns: `repeat(${net.lossBars.length}, minmax(0, 1fr))` }"
+          >
+            <span
+              v-for="bar in net.lossBars" :key="bar.key"
+              class="block h-full w-full rounded-[1px]" :class="bar.className" :title="bar.tooltip"
+            />
+          </span>
         </span>
       </component>
     </div>

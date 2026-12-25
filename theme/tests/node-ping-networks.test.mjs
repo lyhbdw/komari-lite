@@ -84,7 +84,7 @@ const summaryStubs = {
   `,
   '@/stores/app': `
     export const useAppStore = () => ({
-      lang: 'zh-CN',
+      lang: globalThis.__nodePingLang ?? 'zh-CN',
       pingNetworkOrder: globalThis.__nodePingNetworkOrder,
     })
   `,
@@ -111,8 +111,19 @@ function networkRows(root) {
   return findElements(root, element => element.type === 'button')
 }
 
-function networkBars(row) {
-  return findElements(row, element => typeof element.props?.title === 'string')
+function networkBars(row, metric = 'latency') {
+  const column = findElements(row, element => element.props?.['data-ping-metric'] === metric)[0]
+  const root = column ?? row
+  return findElements(root, element => typeof element.props?.title === 'string')
+}
+
+function metricValue(row, metric) {
+  const cell = findElements(row, element => element.props?.['data-ping-metric'] === metric)[0]
+  const value = findElements(cell, element =>
+    typeof element.props?.class === 'string'
+    && element.props.class.includes('font-mono')
+    && element.props.class.includes('tabular-nums'))[0]
+  return textContent(value).trim()
 }
 
 function textContent(element) {
@@ -126,17 +137,73 @@ test('renders three independent network rows with task-specific history and real
     const rows = networkRows(mounted.root)
     assert.equal(rows.length, 3)
     assert.deepEqual(rows.map(row => row.props['aria-label']), [
-      '江苏电信v4 33ms，丢包 0.0%',
-      '江苏联通v4 44ms，丢包 0.0%',
-      '江苏移动v4 11ms，丢包 0.0%',
+      '江苏电信v4，延迟 33ms，丢包 0.0%',
+      '江苏联通v4，延迟 44ms，丢包 0.0%',
+      '江苏移动v4，延迟 11ms，丢包 0.0%',
     ])
-    assert.equal(findElements(rows[0], element => element.props?.title?.includes('30 ms')).length, 10)
-    assert.equal(findElements(rows[1], element => element.props?.title?.includes('200 ms')).length, 10)
-    assert.equal(findElements(rows[2], element => element.props?.title?.includes('100.0%')).length, 10)
-    assert.ok(networkBars(rows[2]).every(bar => bar.props.class.includes('bg-rose-500/70')))
+    assert.ok(networkBars(rows[0], 'latency').some(bar => bar.props.title.includes('30 ms')))
+    assert.ok(networkBars(rows[1], 'latency').some(bar => bar.props.title.includes('200 ms')))
+    assert.ok(networkBars(rows[2], 'loss').every(bar => bar.props.class.includes('bg-rose-500/70')))
+    assert.ok(networkBars(rows[2], 'latency').every(bar => bar.props.class.includes('bg-muted-foreground/15')))
   }
   finally {
     mounted.unmount()
+  }
+})
+
+test('packet loss values do not repeat the column label', async () => {
+  const mounted = await mountNavigation(NodePingSummary, { uuid: 'node-a', interactive: true })
+  try {
+    await settle()
+    const rows = networkRows(mounted.root)
+    assert.deepEqual(rows.map(row => metricValue(row, 'loss')), ['0.0%', '0.0%', '0.0%'])
+  }
+  finally {
+    mounted.unmount()
+  }
+})
+
+test('Chinese row accessible names distinguish latency from packet loss', async () => {
+  const originalLang = globalThis.__nodePingLang
+  let mounted
+  globalThis.__nodePingLang = 'zh-CN'
+  try {
+    mounted = await mountNavigation(NodePingSummary, { uuid: 'node-a', interactive: true })
+    await settle()
+    assert.deepEqual(networkRows(mounted.root).map(row => row.props['aria-label']), [
+      '江苏电信v4，延迟 33ms，丢包 0.0%',
+      '江苏联通v4，延迟 44ms，丢包 0.0%',
+      '江苏移动v4，延迟 11ms，丢包 0.0%',
+    ])
+  }
+  finally {
+    mounted?.unmount()
+    if (originalLang === undefined)
+      delete globalThis.__nodePingLang
+    else
+      globalThis.__nodePingLang = originalLang
+  }
+})
+
+test('English row accessible names distinguish latency from packet loss', async () => {
+  const originalLang = globalThis.__nodePingLang
+  let mounted
+  globalThis.__nodePingLang = 'en-US'
+  try {
+    mounted = await mountNavigation(NodePingSummary, { uuid: 'node-a', interactive: true })
+    await settle()
+    assert.deepEqual(networkRows(mounted.root).map(row => row.props['aria-label']), [
+      '江苏电信v4, latency 33ms, 0.0% loss',
+      '江苏联通v4, latency 44ms, 0.0% loss',
+      '江苏移动v4, latency 11ms, 0.0% loss',
+    ])
+  }
+  finally {
+    mounted?.unmount()
+    if (originalLang === undefined)
+      delete globalThis.__nodePingLang
+    else
+      globalThis.__nodePingLang = originalLang
   }
 })
 
@@ -146,11 +213,13 @@ test('keeps realtime zero-ms and full-loss values while missing history stays ne
     await settle()
     const rows = networkRows(mounted.root)
     assert.equal(rows.length, 3)
-    assert.equal(rows[0].props['aria-label'], '江苏电信v4 0ms，丢包 0.0%')
-    assert.equal(rows[1].props['aria-label'], '江苏联通v4 --，丢包 100.0%')
+    assert.equal(rows[0].props['aria-label'], '江苏电信v4，延迟 0ms，丢包 0.0%')
+    assert.equal(rows[1].props['aria-label'], '江苏联通v4，延迟 --，丢包 100.0%')
     for (const row of rows) {
-      assert.equal(networkBars(row).length, 10)
-      assert.ok(networkBars(row).every(bar => bar.props.class.includes('bg-muted-foreground/10')))
+      assert.equal(networkBars(row, 'latency').length, 10)
+      assert.equal(networkBars(row, 'loss').length, 10)
+      assert.ok(networkBars(row, 'latency').every(bar => bar.props.class.includes('bg-muted-foreground/10')))
+      assert.ok(networkBars(row, 'loss').every(bar => bar.props.class.includes('bg-muted-foreground/10')))
     }
   }
   finally {
@@ -164,7 +233,7 @@ test('keeps configured order and fallback padding without changing compact outpu
   const ordered = await mountNavigation(NodePingSummary, { uuid: 'node-a', interactive: true })
   try {
     await settle()
-    assert.deepEqual(networkRows(ordered.root).map(row => row.props['aria-label'].split(' ')[0]), [
+    assert.deepEqual(networkRows(ordered.root).map(row => row.props['aria-label'].split('，')[0]), [
       '江苏移动v4',
       '江苏联通v4',
       '江苏电信v4',
@@ -244,13 +313,15 @@ test('loading and RPC errors keep realtime rows visible without fabricating hist
     await settle()
     const rowsWhileLoading = networkRows(mounted.root)
     assert.equal(rowsWhileLoading.length, 3)
-    assert.ok(rowsWhileLoading.every(row => networkBars(row).every(bar => bar.props.class.includes('bg-muted-foreground/10'))))
+    assert.ok(rowsWhileLoading.every(row => networkBars(row, 'latency').every(bar => bar.props.class.includes('bg-muted-foreground/10'))))
+    assert.ok(rowsWhileLoading.every(row => networkBars(row, 'loss').every(bar => bar.props.class.includes('bg-muted-foreground/10'))))
 
     rejectors.forEach(reject => reject(new Error('offline')))
     await settle()
     const rowsAfterError = networkRows(mounted.root)
     assert.equal(rowsAfterError.length, 3)
-    assert.ok(rowsAfterError.every(row => networkBars(row).every(bar => bar.props.class.includes('bg-muted-foreground/10'))))
+    assert.ok(rowsAfterError.every(row => networkBars(row, 'latency').every(bar => bar.props.class.includes('bg-muted-foreground/10'))))
+    assert.ok(rowsAfterError.every(row => networkBars(row, 'loss').every(bar => bar.props.class.includes('bg-muted-foreground/10'))))
   }
   finally {
     mounted.unmount()
@@ -259,15 +330,55 @@ test('loading and RPC errors keep realtime rows visible without fabricating hist
   }
 })
 
-test('network history tooltips use real line breaks for time, latency and loss', async () => {
+test('network latency and loss tooltips use separate line breaks and labels', async () => {
   const mounted = await mountNavigation(NodePingSummary, { uuid: 'node-a', interactive: true })
   try {
     await settle()
     const rows = networkRows(mounted.root)
     assert.equal(rows.length, 3)
-    const tooltip = networkBars(rows[0])[0].props.title
-    assert.match(tooltip, /\n30 ms\n丢包 0\.0%$/)
-    assert.equal(tooltip.includes('\\n'), false, 'tooltips must not display literal backslash-n')
+    const latencyTooltip = networkBars(rows[0], 'latency')[0].props.title
+    const lossTooltip = networkBars(rows[0], 'loss')[0].props.title
+    assert.equal(latencyTooltip.split(String.fromCharCode(10)).at(-1), '30 ms')
+    assert.equal(lossTooltip.split(String.fromCharCode(10)).at(-1), '丢包 0.0%')
+    assert.equal(latencyTooltip.includes('丢包'), false)
+  }
+  finally {
+    mounted.unmount()
+  }
+})
+
+test('renders three network rows with separate latency and loss columns', async () => {
+  const mounted = await mountNavigation(NodePingSummary, { uuid: 'node-a', interactive: true })
+  try {
+    await settle()
+    const rows = networkRows(mounted.root)
+    assert.equal(rows.length, 3)
+
+    const columns = rows.map(row => findElements(row, element =>
+      element.props?.['data-ping-metric'] === 'latency' || element.props?.['data-ping-metric'] === 'loss'))
+    assert.deepEqual(columns.map(row => row.map(column => column.props['data-ping-metric'])), [
+      ['latency', 'loss'],
+      ['latency', 'loss'],
+      ['latency', 'loss'],
+    ])
+
+    assert.match(textContent(rows[0]), /电信/)
+    assert.match(textContent(columns[0][0]), /33ms/)
+    assert.match(textContent(columns[0][1]), /0\.0%/)
+
+    const latencyBars = findElements(columns[0][0], element => typeof element.props?.title === 'string')
+    const lossBars = findElements(columns[0][1], element => typeof element.props?.title === 'string')
+    assert.equal(latencyBars.length, 10)
+    assert.equal(lossBars.length, 10)
+    assert.ok(latencyBars.some(bar => bar.props.title.includes('30 ms')))
+    assert.ok(latencyBars.every(bar => !bar.props.title.includes('丢包')))
+    assert.ok(lossBars.every(bar => bar.props.title.includes('丢包')))
+
+    const mobileColumns = columns[2]
+    const mobileLatencyBars = findElements(mobileColumns[0], element => typeof element.props?.title === 'string')
+    const mobileLossBars = findElements(mobileColumns[1], element => typeof element.props?.title === 'string')
+    assert.ok(mobileLatencyBars.every(bar => bar.props.class.includes('bg-muted-foreground/15')))
+    assert.ok(mobileLossBars.every(bar => bar.props.class.includes('bg-rose-500/70')))
   }
   finally {
     mounted.unmount()
