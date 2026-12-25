@@ -21,10 +21,6 @@ const appStore = useAppStore()
 const {
   latencyRenderBars,
   lossRenderBars,
-  latencyDisplay,
-  lossDisplay,
-  latencyPanelTooltip,
-  lossPanelTooltip,
   topPingNetworks,
   isAllBlocked,
 } = useNodePingDisplay(() => props.uuid)
@@ -34,13 +30,21 @@ function emitClick() {
     emit('click')
 }
 
-function emitKeydown(event: KeyboardEvent) {
+function handleNetworkClick(event: MouseEvent) {
   if (!props.interactive)
     return
-  if (event.key === 'Enter' || event.key === ' ') {
-    event.preventDefault()
-    emit('click')
-  }
+  event.stopPropagation()
+  emitClick()
+}
+
+function networkLossLabel(loss: number) {
+  return appStore.lang === 'zh-CN' ? `丢包 ${loss.toFixed(1)}%` : `${loss.toFixed(1)}% loss`
+}
+
+function networkAriaLabel(net: { name: string, latency: string, loss: number }) {
+  return appStore.lang === 'zh-CN'
+    ? `${net.name} ${net.latency}，${networkLossLabel(net.loss)}`
+    : `${net.name} ${net.latency}, ${networkLossLabel(net.loss)}`
 }
 </script>
 
@@ -95,74 +99,39 @@ function emitKeydown(event: KeyboardEvent) {
   </div>
 
   <div v-else class="contents">
-    <!-- 三网延迟统计行（与速率、在线、费用格式严格对齐） -->
-    <div class="flex items-center justify-between min-h-[18px]">
-      <span class="truncate tracking-wide text-muted-foreground font-medium text-[11px]">
-        {{ appStore.lang === 'zh-CN' ? '三网' : 'Networks' }}
-      </span>
-      <div v-if="isAllBlocked" class="flex items-center justify-end">
-        <DataTooltip
-          placement="top"
-          :content="appStore.lang === 'zh-CN' ? '国内探测点全量丢包（IP 可能已被墙或未响应 ICMP）' : '100% loss from mainland probes (IP may be blocked)'"
-          content-class="whitespace-pre-wrap w-max px-2 py-1 text-[10.5px]"
-        >
-          <Badge
-            variant="outline"
-            class="!h-4.5 !px-1.5 !py-0 !text-[10px] font-mono border-rose-500/30 bg-rose-500/8 text-rose-600 dark:text-rose-400 gap-1 inline-flex items-center cursor-default rounded-md hover:bg-rose-500/12 transition-colors"
-          >
-            <span class="size-1 rounded-full bg-rose-500 inline-block animate-pulse" />
-            <span>{{ appStore.lang === 'zh-CN' ? '国内阻断' : 'Blocked' }}</span>
-          </Badge>
-        </DataTooltip>
-      </div>
-      <div v-else-if="topPingNetworks.length > 0" class="flex flex-row items-center justify-end gap-1.5 font-mono tabular-nums text-[11px]">
-        <DataTooltip
-          v-for="net in topPingNetworks" :key="net.name" placement="top"
-          :content="`${net.name}\n${net.latency}`"
-          content-class="whitespace-pre-wrap w-max px-1.5 !leading-[1.2] text-[10.5px]"
-        >
-          <div class="truncate flex items-center gap-0.5 font-mono tabular-nums text-[11px]">
-            <span class="text-[10px] text-muted-foreground/75 font-normal">{{ net.shortName }}</span>
-            <span :class="net.toneClass" class="font-medium">{{ net.latency }}</span>
-          </div>
-        </DataTooltip>
-      </div>
-      <div v-else class="truncate text-right font-mono tabular-nums text-[11px] text-muted-foreground/60">
-        -
-      </div>
-    </div>
-
-    <!-- 底部双栏指标面板（延迟 / 丢包） -->
-    <div class="grid grid-cols-6 gap-x-3 pt-0.5">
-      <div
-        v-for="panel in [
-          { label: appStore.lang === 'zh-CN' ? '延迟' : 'Latency', display: latencyDisplay, tooltip: latencyPanelTooltip, bars: latencyRenderBars },
-          { label: appStore.lang === 'zh-CN' ? '丢包' : 'Loss', display: lossDisplay, tooltip: lossPanelTooltip, bars: lossRenderBars },
+    <div v-if="topPingNetworks.length > 0" class="flex flex-col gap-1.5">
+      <component
+        :is="interactive ? 'button' : 'div'" v-for="net in topPingNetworks"
+        :key="net.taskId"
+        :type="interactive ? 'button' : undefined"
+        :aria-label="networkAriaLabel(net)"
+        class="flex w-full flex-col gap-1 text-left" :class="[
+          interactive && 'cursor-pointer rounded-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
         ]"
-        :key="panel.label"
-        :role="interactive ? 'button' : undefined"
-        :tabindex="interactive ? 0 : undefined"
-        :class="[
-          'group/panel relative col-span-3 flex h-5 flex-col gap-1 text-left transition-colors',
-          interactive && 'cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
-        ]"
-        :title="panel.tooltip"
-        @click.stop="emitClick"
-        @keydown.stop="emitKeydown"
+        @click="handleNetworkClick"
       >
-        <div class="flex items-center justify-between text-[10px] leading-none relative">
-          <span class="text-muted-foreground font-medium">{{ panel.label }}</span>
-          <span class="font-medium font-mono tabular-nums text-[10.5px]" :class="isAllBlocked ? 'text-muted-foreground/60' : 'text-foreground/85'">{{ panel.display }}</span>
-        </div>
-        <div class="grid h-full items-end gap-[1px]" :style="{ gridTemplateColumns: `repeat(${panel.bars.length}, minmax(0, 1fr))` }">
-          <DataTooltip
-            v-for="bar in panel.bars" :key="bar.key" placement="top" :content="bar.tooltip"
-            class="h-full w-full" content-class="whitespace-pre-wrap w-max px-1.5 !leading-[1.2] text-[10.5px]"
-          >
-            <span class="block h-full w-full rounded-[1px] transition-transform duration-150 group-hover/data-tooltip:scale-y-200" :class="bar.className" />
-          </DataTooltip>
-        </div>
-      </div>
+        <span class="flex items-center justify-between gap-2 leading-none">
+          <span class="truncate tracking-wide text-muted-foreground font-medium text-[11px]">{{ net.label }}</span>
+          <span class="flex items-baseline gap-1.5">
+            <span class="font-medium font-mono tabular-nums text-[11px]" :class="net.toneClass">{{ net.latency }}</span>
+            <span class="shrink-0 text-muted-foreground/65 font-mono tabular-nums text-[9px]">{{ networkLossLabel(net.loss) }}</span>
+          </span>
+        </span>
+        <span
+          class="grid h-[6px] w-full items-stretch gap-[1px]"
+          :style="{ gridTemplateColumns: `repeat(${net.bars.length}, minmax(0, 1fr))` }"
+        >
+          <span
+            v-for="bar in net.bars" :key="bar.key"
+            class="block h-full w-full rounded-[1px]"
+            :class="bar.className"
+            :title="bar.tooltip"
+          />
+        </span>
+      </component>
+    </div>
+    <div v-else class="truncate text-right font-mono tabular-nums text-[11px] text-muted-foreground/60">
+      -
     </div>
   </div>
 </template>

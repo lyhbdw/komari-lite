@@ -9,8 +9,7 @@ import { createRenderer, createSSRApp, h, reactive } from 'vue'
 import { loadSource, memoryStorage, settle } from './helpers.mjs'
 import { clickElement, dispatchElement, findElements } from './node-navigation-helpers.mjs'
 
-// Existing helper compiles SFCs; imported reka PrimitiveProps needs TS resolution.
-// Register only in this dedicated Node test process; do not alter the old helper.
+// Keep the inherited SFC compilation setup for the Footer integration fixture.
 registerTS(() => ts)
 
 const label = node => node.props?.['aria-label']
@@ -21,12 +20,13 @@ function control(root, name) {
   assert.equal(matches.length, 1, `one native button named ${name}`)
   return matches[0]
 }
-const paragraphs = root => findElements(root, node => node.type === 'p').map(text)
+// Accept the predecessor's paragraphs as well, so RED reaches the old behavior.
+const values = root => findElements(root, node => node.type === 'p' || node.props?.['data-visitor-value'] !== undefined).map(text)
 const expanded = root => control(root, '收起访客信息').props['aria-expanded']
+const isIcon = node => String(node.props?.class).split(/\s+/).includes('h-4')
 
-// Only the DOM host is synthetic. Vue's renderer, component handlers, Button /
-// reka Primitive, reactive state, privacy functions and TransitionGroup are real.
-// A zero-duration style host runs transitions without claiming browser geometry.
+// Only the DOM host is synthetic. Vue's renderer, component handlers, reactive
+// state, privacy functions and TransitionGroup are real. This has no geometry.
 async function fixture(t, { ip = '198.51.100.42', footer = false, enabled = true } = {}) {
   const state = reactive({ enabled, countryCode: '' })
   const settingWrites = []
@@ -148,7 +148,26 @@ async function pressNativeButton(button, key) {
   await settle()
 }
 
-test('visitor SSR exposes real shared Button controls with no nested interactions', async (t) => {
+test('visitor card content toggles the whole card without separate action buttons', async (t) => {
+  const f = await fixture(t)
+  const firstValue = findElements(f.root, node => node.type === 'p' || node.props?.['data-visitor-value'] !== undefined)[0]
+  await clickElement(firstValue)
+  await f.flush()
+  assert.equal(buttons(f.root).some(node => label(node) === '收起访客信息'), true, 'clicking visitor content expands the card')
+  assert.equal(buttons(f.root).length, 1, 'the card is the only button; no close or separate toggle')
+  const card = control(f.root, '收起访客信息')
+  assert.equal(values(card).length, 6, 'the action encloses the entire visitor card content')
+  card.focus()
+  await clickElement(card)
+  await f.flush()
+  assert.equal(control(f.root, '展开访客信息'), card, 'collapse keeps the same native button')
+  assert.equal(values(card).length, 3)
+  assert.equal(f.document.activeElement, card, 'focus stays on the card')
+  assert.equal(f.parentClicks, 0, 'one activation never bubbles into an ancestor')
+  assert.equal(f.requests.length, 1)
+})
+
+test('visitor SSR exposes one named native card button with valid phrasing content', async (t) => {
   const f = await fixture(t)
   const app = createSSRApp({ render: () => h(f.Component) })
   const html = await renderToString(app)
@@ -156,59 +175,84 @@ test('visitor SSR exposes real shared Button controls with no nested interaction
   const nodes = walk(parse(html))
   const attr = (node, name) => node.props?.find(prop => prop.type === 6 && prop.name === name)?.value?.content
   const renderedButtons = nodes.filter(node => node.type === 1 && node.tag === 'button')
-  const toggle = renderedButtons.find(node => attr(node, 'aria-label') === '展开访客信息')
-  assert.ok(toggle, 'collapsed visitor must have a native named expand button')
+  assert.equal(renderedButtons.length, 1, 'no separate expand, hide or restore controls remain')
+  const toggle = renderedButtons[0]
+  assert.equal(attr(toggle, 'aria-label'), '展开访客信息')
   assert.equal(attr(toggle, 'type'), 'button')
   assert.equal(attr(toggle, 'aria-expanded'), 'false')
-  assert.equal(attr(toggle, 'data-slot'), 'button', 'use the real existing Vue Button, not a lookalike')
-  assert.equal(attr(toggle, 'data-variant'), 'ghost')
-  assert.equal(attr(toggle, 'data-size'), 'icon-xs')
-  assert.ok(attr(toggle, 'class').includes('focus-visible:ring-'), 'retain shared Button focus indication')
+  assert.ok(attr(toggle, 'class').includes('focus-visible:ring-'), 'retain a visible keyboard focus indicator')
   assert.ok(nodes.some(node => attr(node, 'id') === attr(toggle, 'aria-controls')))
-  assert.ok(renderedButtons.some(node => attr(node, 'aria-label') === '隐藏访客信息'))
-  for (const button of renderedButtons)
-    assert.equal(walk(button).slice(1).some(node => ['button', 'a', 'input', 'select', 'textarea'].includes(node.tag)), false, 'buttons must be siblings, never nested')
+  assert.equal(attr(toggle, 'aria-describedby'), attr(toggle, 'aria-controls'), 'visitor information remains available to assistive technology')
+  assert.equal(walk(toggle).slice(1).some(node => ['button', 'a', 'input', 'select', 'textarea', 'div', 'p'].includes(node.tag)), false, 'native card button has phrasing content and no nested interactions')
 })
 
-test('visitor expands and collapses via native controls while preserving rows and IPv4 masking', async (t) => {
+test('visitor card toggles preserve rows, IPv4 masking and consistent sibling styling', async (t) => {
   const f = await fixture(t)
-  assert.deepEqual(paragraphs(f.root), ['Synthetic Country · QA City', '198.51.***.42', 'Chrome'])
-  const row = findElements(f.root, node => node.type === 'p')[0]
-  await clickElement(row)
-  assert.equal(control(f.root, '展开访客信息').props['aria-expanded'], false, 'clicking passive content must not toggle through a container')
+  assert.deepEqual(values(f.root), ['Synthetic Country · QA City', '198.51.***.42', 'Chrome'])
+  const maskedIp = findElements(f.root, node => node.props?.['data-visitor-value'] !== undefined && text(node) === '198.51.***.42')[0]
+  assert.ok(maskedIp, 'collapsed visitor pill retains its masked IP')
+  assert.ok(text(f.root).includes('IP'), 'the collapsed bottom pill visibly identifies the IP value')
+  const ipGroup = findElements(f.root, node => node.props?.role === 'group')[0]
+  assert.ok(ipGroup, 'the IP readout retains its accessible group label')
+  assert.equal(ipGroup.props['aria-label'], '访客 IP：198.51.***.42', 'the collapsed label preserves the masked address')
+  assert.equal(String(ipGroup.props.class).split(/\s+/).includes('bg-primary/5'), false, 'the collapsed IP readout avoids a nested highlight capsule')
+  assert.equal(findElements(ipGroup, isIcon).length, 0, 'the collapsed readout omits its redundant network icon')
+  const ipTextClasses = String(maskedIp.props.class).split(/\s+/)
+  assert.ok(ipTextClasses.includes('text-xs') && ipTextClasses.includes('font-medium') && ipTextClasses.includes('text-muted-foreground'), 'IP value uses the shared visitor text style')
+  assert.equal(ipTextClasses.includes('font-mono'), false, 'IP value does not switch to a different font')
+  const ipLabel = findElements(ipGroup, node => node.type === 'span' && text(node).trim() === 'IP')[0]
+  assert.ok(String(ipLabel?.props.class).split(/\s+/).includes('text-xs'), 'IP label uses the shared text size')
+  assert.equal(String(ipLabel?.props.class).split(/\s+/).includes('font-semibold'), false, 'IP label does not add a different weight')
+  assert.equal(String(maskedIp.parent?.props?.class).split(/\s+/).includes('hidden'), false, 'masked IP stays visible on narrow screens')
   await clickElement(control(f.root, '展开访客信息'))
   await f.flush()
   assert.equal(expanded(f.root), true)
-  assert.equal(paragraphs(f.root).length, 6)
-  assert.deepEqual(paragraphs(f.root).slice(0, 5), ['Synthetic Country · QA City', 'Android 手机', '198.51.100.42', 'Chrome', 'Synthetic ISP'])
-  assert.match(paragraphs(f.root)[5], /\d{4}\/\d{2}\/\d{2}/)
+  assert.equal(values(f.root).length, 6)
+  assert.deepEqual(values(f.root).slice(0, 5), ['Synthetic Country · QA City', 'Android 手机', '198.51.100.42', 'Chrome', 'Synthetic ISP'])
+  const expandedIpGroup = findElements(f.root, node => node.props?.role === 'group')[0]
+  assert.equal(expandedIpGroup.props['aria-label'], '访客 IP：198.51.100.42', 'the expanded label reflects the revealed address')
+  const expandedIpIcon = findElements(expandedIpGroup, isIcon)[0]
+  assert.ok(String(expandedIpIcon?.props.class).split(/\s+/).includes('bg-emerald-500/10'), 'expanded IP icon uses the same background as other visitor icons')
+  assert.ok(String(expandedIpIcon?.props.class).split(/\s+/).includes('text-emerald-600'), 'expanded IP icon uses the same foreground color as other visitor icons')
+  assert.match(values(f.root)[5], /\d{4}\/\d{2}\/\d{2}/)
   await clickElement(control(f.root, '收起访客信息'))
   await f.flush()
-  assert.deepEqual(paragraphs(f.root), ['Synthetic Country · QA City', '198.51.***.42', 'Chrome'])
+  assert.deepEqual(values(f.root), ['Synthetic Country · QA City', '198.51.***.42', 'Chrome'])
   assert.equal(control(f.root, '展开访客信息').props['aria-expanded'], false)
   assert.equal(f.requests.length, 1, 'UI toggles must not add lookups')
 })
 
-test('visitor hide removes the pill and restore returns collapsed locally with keyboard focus', async (t) => {
+test('expanded visitor layout uses content-sized shrinkable columns instead of equal tracks', async (t) => {
   const f = await fixture(t)
-  await clickElement(control(f.root, '展开访客信息'))
+  const card = control(f.root, '展开访客信息')
+  const content = () => findElements(card, node => node.props?.id === card.props['aria-controls'])[0]
+  assert.ok(String(content().props.class).split(/\s+/).includes('flex'), 'collapsed pill keeps its existing flex layout')
+  await clickElement(card)
   await f.flush()
-  assert.equal(expanded(f.root), true)
-  await clickElement(control(f.root, '隐藏访客信息'))
-  await f.flush()
-  assert.deepEqual(paragraphs(f.root), [], 'hidden state removes the original content, not merely makes it transparent')
-  assert.equal(buttons(f.root).length, 1)
-  const restore = control(f.root, '显示访客信息')
-  assert.equal(text(restore).trim(), '显示访客信息')
-  assert.equal(f.document.activeElement, restore, 'focus follows the replacement restore control')
-  assert.equal(f.appStore.visitorInfoCardEnabled, true)
-  assert.equal(text(f.root).includes('198.51.100.42'), false)
-  await clickElement(restore)
-  await f.flush()
-  assert.equal(f.document.activeElement, control(f.root, '展开访客信息'))
-  assert.equal(control(f.root, '展开访客信息').props['aria-expanded'], false)
-  assert.ok(paragraphs(f.root).includes('198.51.***.42'), 'restoring must not reveal the previous expanded IP')
-  assert.equal(f.requests.length, 1)
+  const classes = String(content().props.class).split(/\s+/)
+  assert.ok(classes.includes('grid-cols-[minmax(0,max-content)_minmax(0,max-content)]'), 'expanded tracks follow their own content and can shrink on narrow screens')
+  assert.equal(classes.includes('grid-cols-2'), false, 'shorter right column must not inherit the left column width')
+  assert.equal(values(card).length, 6, 'compact layout keeps all six information rows')
+  const ipValue = findElements(card, node => node.props?.['data-visitor-value'] !== undefined && text(node) === '198.51.100.42')[0]
+  const ipClasses = String(ipValue.props.class).split(/\s+/)
+  assert.ok(ipClasses.includes('whitespace-normal') && ipClasses.includes('break-all'), 'content sizing retains address wrapping')
+})
+
+test('visitor card radius switches from collapsed pill to one small expanded radius', async (t) => {
+  const f = await fixture(t)
+  const card = control(f.root, '展开访客信息')
+  const radiusClasses = () => String(card.props.class).split(/\s+/).filter(value => value.startsWith('rounded-'))
+  assert.deepEqual(radiusClasses(), ['rounded-[15px]'], 'collapsed card uses its finite half-height radius instead of Tailwind full/infinite radius')
+  for (let i = 0; i < 3; i++) {
+    await clickElement(card)
+    await f.flush()
+    assert.deepEqual(radiusClasses(), ['rounded-xl'], 'expanded card has one small radius, without a conflicting pill class')
+    assert.equal(values(card).length, 6)
+    await clickElement(card)
+    await f.flush()
+    assert.deepEqual(radiusClasses(), ['rounded-[15px]'], 'collapse restores only the finite pill radius')
+  }
+  assert.equal(f.requests.length, 1, 'radius transitions never add lookups')
 })
 
 test('visitor native Enter and Space activation changes state exactly once without bubbling', async (t) => {
@@ -217,45 +261,44 @@ test('visitor native Enter and Space activation changes state exactly once witho
   assert.equal(expanded(f.root), true)
   await pressNativeButton(control(f.root, '收起访客信息'), ' ')
   assert.equal(control(f.root, '展开访客信息').props['aria-expanded'], false)
-  await pressNativeButton(control(f.root, '隐藏访客信息'), 'Enter')
-  await pressNativeButton(control(f.root, '显示访客信息'), ' ')
-  assert.equal(control(f.root, '展开访客信息').props['aria-expanded'], false)
+  assert.equal(buttons(f.root).length, 1)
   assert.equal(f.parentClicks, 0, 'controls must not also activate a click ancestor')
   assert.equal(f.requests.length, 1)
 })
 
-test('visitor IPv6 privacy survives expansion, hiding and restoration', async (t) => {
+test('visitor IPv6 privacy survives repeated whole-card expansion and collapse', async (t) => {
   const ip = '2001:db8:abcd:1234:5678:9abc:def0:1234'
   const f = await fixture(t, { ip })
-  assert.ok(paragraphs(f.root).includes('2001:db8:abcd:1234:*'))
+  assert.ok(values(f.root).includes('2001:db8:abcd:1234:*'))
   assert.equal(text(f.root).includes(ip), false)
-  await clickElement(control(f.root, '展开访客信息'))
-  await f.flush()
-  assert.ok(paragraphs(f.root).includes(ip))
-  await clickElement(control(f.root, '隐藏访客信息'))
-  await f.flush()
-  await clickElement(control(f.root, '显示访客信息'))
-  await f.flush()
-  assert.ok(paragraphs(f.root).includes('2001:db8:abcd:1234:*'))
-  assert.equal(text(f.root).includes(ip), false)
+  for (let i = 0; i < 3; i++) {
+    await clickElement(control(f.root, '展开访客信息'))
+    await f.flush()
+    assert.ok(values(f.root).includes(ip))
+    await clickElement(control(f.root, '收起访客信息'))
+    await f.flush()
+    assert.ok(values(f.root).includes('2001:db8:abcd:1234:*'))
+    assert.equal(text(f.root).includes(ip), false)
+    assert.equal(findElements(f.root, node => String(node.props?.['aria-label'] ?? '').includes(ip)).length, 0, 'collapsed accessible labels must not reveal full IPv6')
+  }
   assert.equal(f.requests.length, 1)
 })
 
-test('the real Footer enable switch still gates both visitor pill and recovery entry', async (t) => {
+test('the real Footer enable switch still gates the whole visitor card', async (t) => {
   const f = await fixture(t, { footer: true, enabled: false })
   assert.deepEqual(buttons(f.root), [])
   assert.equal(f.requests.length, 0)
   f.state.enabled = true
   await f.flush()
-  await clickElement(control(f.root, '隐藏访客信息'))
+  await clickElement(control(f.root, '展开访客信息'))
   await f.flush()
-  control(f.root, '显示访客信息')
+  assert.equal(expanded(f.root), true)
   f.state.enabled = false
   await f.flush()
-  assert.deepEqual(buttons(f.root), [], 'disabled global setting must not leave a bypass restore control')
+  assert.deepEqual(buttons(f.root), [], 'disabled global setting must remove the entire visitor card')
   f.state.enabled = true
   await f.flush()
   assert.equal(control(f.root, '展开访客信息').props['aria-expanded'], false, 'a fresh mount uses the original visible/collapsed default')
-  assert.equal(buttons(f.root).some(button => label(button) === '显示访客信息'), false)
+  assert.equal(buttons(f.root).length, 1)
   assert.equal(f.requests.length, 2, 'only the existing lookup on each enabled mount may run')
 })
