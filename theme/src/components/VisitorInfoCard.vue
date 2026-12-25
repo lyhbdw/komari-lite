@@ -423,7 +423,7 @@ onMounted(() => {
 </script>
 
 <template>
-  <div class="pointer-events-none relative mt-3 mb-2 flex w-full justify-center px-2">
+  <div class="pointer-events-none fixed inset-x-0 bottom-2.5 z-30 flex justify-center px-2">
     <button
       type="button"
       :aria-label="expand ? '收起访客信息' : '展开访客信息'"
