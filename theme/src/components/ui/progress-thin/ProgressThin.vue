@@ -36,7 +36,7 @@ const statusClass = computed(() => {
 <template>
   <div
     data-slot="progress"
-    :class="cn('relative w-full overflow-hidden rounded-full bg-muted/80 dark:bg-muted/60', props.class)"
+    :class="cn('relative w-full overflow-hidden rounded-full bg-muted ring-1 ring-inset ring-border/60 dark:bg-muted/80', props.class)"
     :style="heightStyle"
   >
     <div

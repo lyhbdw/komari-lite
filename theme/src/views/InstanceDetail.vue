@@ -3,6 +3,7 @@ import type { CurrencyCode } from '@/utils/financeHelper'
 import { Icon } from '@iconify/vue'
 import { computed, defineAsyncComponent, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
+import { toast } from 'vue-sonner'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { CardX } from '@/components/ui/card-x'
@@ -16,7 +17,6 @@ import { getTrafficUsed, getTrafficUsedPercentage, showTrafficProgress } from '@
 import { getOSImage, getOSName } from '@/utils/osImageHelper'
 import { getFlagSrc, getRegionDisplayName } from '@/utils/regionHelper'
 import { getExpireText, getExpireTextClass } from '@/utils/tagHelper'
-import { toast } from 'vue-sonner'
 
 const LoadChart = defineAsyncComponent(() => import('@/components/LoadChart.vue'))
 const PingChart = defineAsyncComponent(() => import('@/components/PingChart.vue'))
@@ -130,7 +130,7 @@ const metricCards = computed<MetricCard[]>(() => {
     {
       label: '剩余价值',
       value: `${baseItem.symbol}${baseItem.value}`,
-      unit: baseItem.currency,
+      unit: baseItem.symbol === '¥' ? undefined : baseItem.currency,
       icon: 'tabler:coins',
       valueClass: 'text-foreground',
       iconClass: 'text-slate-500/25 group-hover:text-slate-500',
@@ -142,7 +142,7 @@ const metricCards = computed<MetricCard[]>(() => {
     cards.push({
       label: '购入溢价',
       value: `${premiumItem.symbol}${premiumItem.value}`,
-      unit: premiumItem.currency,
+      unit: premiumItem.symbol === '¥' ? undefined : premiumItem.currency,
       icon: 'tabler:cash-plus',
       valueClass: 'text-foreground',
       iconClass: 'text-slate-500/25 group-hover:text-slate-500',
@@ -154,7 +154,7 @@ const metricCards = computed<MetricCard[]>(() => {
     {
       label: '月均支出',
       value: monthlyItem ? `${monthlyItem.symbol}${monthlyItem.value}` : (appStore.lang === 'zh-CN' ? '不适用' : 'N/A'),
-      unit: monthlyItem ? `${monthlyItem.currency} / 月` : undefined,
+      unit: monthlyItem && monthlyItem.symbol !== '¥' ? monthlyItem.currency : undefined,
       icon: 'tabler:receipt-2',
       valueClass: 'text-foreground',
       iconClass: 'text-slate-500/25 group-hover:text-slate-500',
@@ -175,7 +175,7 @@ const metricCards = computed<MetricCard[]>(() => {
     cards.push({
       label: '剩余总价值',
       value: `${totalItem.symbol}${totalItem.value}`,
-      unit: totalItem.currency,
+      unit: totalItem.symbol === '¥' ? undefined : totalItem.currency,
       icon: 'tabler:wallet',
       valueClass: 'text-foreground',
       iconClass: 'text-slate-500/25 group-hover:text-slate-500',
@@ -188,11 +188,11 @@ const metricCards = computed<MetricCard[]>(() => {
 
 const hardwareInfo = computed<InfoItem[]>(() => {
   const items: InfoItem[] = [
-    { label: 'CPU', value: data.value ? `${data.value.cpu_name} (x${data.value.cpu_cores})` : '-', icon: 'icon-park-outline:cpu' },
+    { label: 'CPU', value: data.value ? `${data.value.cpu_name} (×${data.value.cpu_cores})` : '-', icon: 'icon-park-outline:cpu' },
     { label: '架构', value: data.value?.arch ?? '-', icon: 'icon-park-outline:application-two' },
-    { label: '虚拟化', value: data.value?.virtualization ?? '-', icon: 'icon-park-outline:server' },
+    { label: '虚拟化', value: data.value?.virtualization ? String(data.value.virtualization).toUpperCase() : '-', icon: 'icon-park-outline:server' },
   ]
-  if (data.value?.gpu_name && data.value.gpu_name !== '-' && data.value.gpu_name.trim() !== '') {
+  if (data.value?.gpu_name && data.value.gpu_name !== '-' && data.value.gpu_name.trim() !== '' && data.value.gpu_name.trim().toLowerCase() !== 'none') {
     items.push({ label: 'GPU', value: data.value.gpu_name, icon: 'icon-park-outline:video-one' })
   }
   return items
@@ -207,7 +207,7 @@ const systemInfo = computed<InfoItem[]>(() => [
 
 const storageInfo = computed<InfoItem[]>(() => [
   { label: '内存', value: formatBytes(data.value?.mem_total ?? 0), icon: 'icon-park-outline:memory' },
-  { label: '内存交换', value: formatBytes(data.value?.swap_total ?? 0), icon: 'icon-park-outline:switch' },
+  { label: 'Swap', value: formatBytes(data.value?.swap_total ?? 0), icon: 'icon-park-outline:switch' },
   { label: '硬盘', value: formatBytes(data.value?.disk_total ?? 0), icon: 'icon-park-outline:hard-disk' },
 ])
 
@@ -233,7 +233,8 @@ const trafficProgressStyle = computed(() => ({
 }))
 
 function copyText(text?: string, label?: string) {
-  if (!text || text === '-') return
+  if (!text || text === '-')
+    return
   copyTextToClipboard(text).then((ok) => {
     if (ok) {
       toast.success(`${label || '内容'} 已复制`)
@@ -280,9 +281,9 @@ function copyText(text?: string, label?: string) {
 
       <div class="px-4 grid gap-3" :class="metricCards.length <= 3 ? 'grid-cols-1 sm:grid-cols-3' : 'grid-cols-2 sm:grid-cols-3 lg:grid-cols-5'">
         <CardX
-          v-for="item in metricCards" :key="item.label" hoverable size="small"
+          v-for="(item, index) in metricCards" :key="item.label" hoverable size="small"
           class="group h-full border border-border/80 bg-card transition-all rounded-lg shadow-2xs"
-          :class="item.cardBorderHoverClass || 'hover:border-foreground/30 hover:shadow-xs'"
+          :class="[item.cardBorderHoverClass || 'hover:border-foreground/30 hover:shadow-xs', metricCards.length === 5 && index === 4 ? 'col-span-2 sm:col-span-2 lg:col-span-1' : '']"
           content-class="h-full !p-3"
         >
           <div class="flex h-full min-h-10 md:min-h-18 flex-col justify-between gap-3">
@@ -378,7 +379,7 @@ function copyText(text?: string, label?: string) {
         </CardX>
 
         <CardX
-          title="存储信息" size="small"
+          title="资源信息" size="small"
           class="group h-full border border-border bg-card transition-all rounded-lg hover:border-foreground/35 hover:shadow-xs shadow-[0_1px_2px_rgba(0,0,0,0.03)]"
         >
           <div class="gap-3 grid grid-cols-3">

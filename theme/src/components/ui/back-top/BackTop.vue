@@ -46,7 +46,7 @@ onUnmounted(() => {
   >
     <button
       v-show="show"
-      class="fixed bottom-8 right-8 z-[9999] size-10 rounded-full bg-background border shadow-sm flex items-center justify-center text-foreground hover:bg-accent transition-colors"
+      class="relative mx-auto mt-4 size-10 rounded-full bg-background border shadow-sm flex items-center justify-center text-foreground hover:bg-accent transition-colors 2xl:fixed 2xl:bottom-8 2xl:right-8 2xl:mx-0 2xl:mt-0"
       aria-label="返回顶部"
       @click="scrollToTop"
     >

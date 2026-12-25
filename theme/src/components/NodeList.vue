@@ -40,13 +40,13 @@ const { formatBytes, formatBytesPerSecond, formatUptime } = useNodeFormatters()
 const columns: ColumnConfig[] = [
   { key: 'status', label: '状态', width: '40px', sortable: true },
   { key: 'os', label: '系统', width: '40px', sortable: true },
-  { key: 'name', label: '节点', width: 'minmax(220px, 1fr)', sortable: true },
-  { key: 'cpu', label: 'CPU', width: '100px', sortable: true },
-  { key: 'mem', label: '内存', width: '100px', sortable: true },
-  { key: 'disk', label: '硬盘', width: '100px', sortable: true },
-  { key: 'traffic', label: '流量', width: '100px', sortable: true },
-  { key: 'rate', label: '速率', width: '90px', sortable: true },
-  { key: 'networks', label: '三网', width: '136px', sortable: false },
+  { key: 'name', label: '节点', width: 'minmax(180px, 1fr)', sortable: true },
+  { key: 'cpu', label: 'CPU', width: '92px', sortable: true },
+  { key: 'mem', label: '内存', width: '92px', sortable: true },
+  { key: 'disk', label: '硬盘', width: '92px', sortable: true },
+  { key: 'traffic', label: '流量', width: '92px', sortable: true },
+  { key: 'rate', label: '速率', width: '86px', sortable: true },
+  { key: 'networks', label: '三网', width: '132px', sortable: false },
 ]
 
 const sortKey = ref<string>('')
@@ -136,32 +136,45 @@ function getPossibleChinaLabel(node: NodeData): string {
       >
         <div
           v-for="col in columns" :key="col.key"
-          :class="[
-            col.sortable ? 'cursor-pointer hover:text-foreground transition-colors' : '',
-            ['status', 'os'].includes(col.key) ? 'text-center' : ['cpu', 'mem', 'disk', 'traffic', 'rate'].includes(col.key) ? 'text-right' : 'text-left',
-          ]"
-          @click="handleSort(col)"
+          :role="col.sortable ? 'columnheader' : undefined"
+          :aria-sort="col.sortable ? (sortKey === col.key ? (sortDir === 1 ? 'ascending' : 'descending') : 'none') : undefined"
+          class="min-w-0"
         >
+          <button
+            v-if="col.sortable"
+            type="button"
+            class="w-full cursor-pointer rounded-sm py-0.5 hover:text-foreground transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            :class="['cpu', 'mem', 'disk', 'traffic', 'rate'].includes(col.key) ? 'text-right' : ['status', 'os'].includes(col.key) ? 'text-center' : 'text-left'"
+            :aria-label="`按${col.label}排序`"
+            @click="handleSort(col)"
+          >
+            <span
+              class="text-xs font-semibold text-foreground/90 dark:text-foreground/80 flex items-center gap-1 tracking-wide whitespace-nowrap"
+              :class="[
+                ['status', 'os'].includes(col.key) ? 'justify-center' : ['cpu', 'mem', 'disk', 'traffic', 'rate'].includes(col.key) ? 'justify-end' : '',
+                sortKey === col.key ? 'text-foreground font-bold' : '',
+              ]"
+            >
+              {{ col.label }}
+              <span class="text-muted-foreground/60 transition-colors inline-flex items-center">
+                <Icon
+                  v-if="sortKey === col.key"
+                  :icon="sortDir === 1 ? 'tabler:arrow-narrow-up' : 'tabler:arrow-narrow-down'"
+                  class="size-3.5 text-primary"
+                />
+                <Icon
+                  v-else
+                  icon="tabler:arrows-up-down"
+                  class="size-3 opacity-45"
+                />
+              </span>
+            </span>
+          </button>
           <span
-            class="text-xs font-semibold text-foreground/90 dark:text-foreground/80 flex items-center gap-1 tracking-wide"
-            :class="[
-              ['status', 'os'].includes(col.key) ? 'justify-center' : ['cpu', 'mem', 'disk', 'traffic', 'rate'].includes(col.key) ? 'justify-end' : '',
-              col.sortable && sortKey === col.key ? 'text-foreground font-bold' : '',
-            ]"
+            v-else
+            class="text-xs font-semibold text-foreground/90 dark:text-foreground/80 flex items-center gap-1 tracking-wide whitespace-nowrap"
           >
             {{ col.label }}
-            <span v-if="col.sortable" class="text-muted-foreground/60 transition-colors inline-flex items-center">
-              <Icon
-                v-if="sortKey === col.key"
-                :icon="sortDir === 1 ? 'tabler:arrow-narrow-up' : 'tabler:arrow-narrow-down'"
-                class="size-3.5 text-primary"
-              />
-              <Icon
-                v-else
-                icon="tabler:arrows-up-down"
-                class="size-3 opacity-35"
-              />
-            </span>
           </span>
         </div>
       </div>
@@ -259,7 +272,7 @@ function getPossibleChinaLabel(node: NodeData): string {
                   variant="outline"
                   class="mt-1 h-4.5 w-fit px-1.5 py-0 text-[10px] font-mono font-medium rounded-md"
                   :class="node.possible_china === true
-                    ? 'border-rose-500/30 bg-rose-500/5 text-rose-600 dark:text-rose-400'
+                    ? 'border-rose-500/40 bg-rose-500/10 text-rose-700 dark:text-rose-300'
                     : 'border-border/70 bg-muted/40 text-muted-foreground'"
                 >
                   {{ getPossibleChinaLabel(node) }}

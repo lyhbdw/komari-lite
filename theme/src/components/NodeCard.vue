@@ -274,7 +274,7 @@ function openPingDialog() {
             variant="outline"
             class="h-4.5 px-1.5 py-0 text-[10px] font-mono font-medium rounded-md"
             :class="family.verdict === true
-              ? 'border-rose-500/30 bg-rose-500/5 text-rose-600 dark:text-rose-400'
+              ? 'border-rose-500/40 bg-rose-500/10 text-rose-700 dark:text-rose-300'
               : 'border-border/70 bg-muted/40 text-muted-foreground'"
           >
             {{ family.label }}：{{ family.verdict === true
