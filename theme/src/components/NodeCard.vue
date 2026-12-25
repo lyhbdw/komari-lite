@@ -87,7 +87,7 @@ const monthlyCostInfo = computed(() => {
   const baseMonthlyAmount = monthlyCostCNY * baseRate
   const baseFormatted = financeHelper.formatFinanceAmount(baseMonthlyAmount, baseCurrency)
 
-  const cycleDays = `${billingCycle}${isZh ? '天' : 'd'}`
+  const cycleDays = isZh ? `${billingCycle} 天` : `${billingCycle}d`
   const rawPriceText = `${node.price} ${node.currency}`
 
   if (rawCurrency === baseCurrency) {
@@ -150,7 +150,7 @@ const remainingTimeInfo = computed(() => {
     }
   }
 
-  const daysText = isZh ? `${days}天` : `${days}d`
+  const daysText = isZh ? `${days} 天` : `${days}d`
   const colorClass = getExpireTextClass(node.expired_at)
 
   return {

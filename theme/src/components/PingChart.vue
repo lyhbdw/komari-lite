@@ -869,10 +869,10 @@ onMounted(() => {
       <div class="flex flex-wrap items-center gap-3 min-w-0">
         <Tabs v-model="selectedView" class="flex min-w-0 flex-1 items-center">
           <div class="min-w-0 flex-1 overflow-x-auto pointer-events-auto">
-            <TabsList class="w-max h-8 p-0.5 bg-muted/80 dark:bg-muted/60 border border-border/60 rounded-md">
+            <TabsList class="w-max h-9 p-0.5 bg-muted/80 dark:bg-muted/60 border border-border/60 rounded-md">
               <TabsTrigger
                 v-for="view in availableViews" :key="view.label" :value="view.label"
-                class="h-7 px-3 text-xs rounded-[5px] text-muted-foreground transition-all data-[state=active]:text-foreground data-[state=active]:bg-card data-[state=active]:shadow-xs data-[state=active]:font-semibold cursor-pointer"
+                class="h-8 px-3 text-xs rounded-[5px] text-muted-foreground transition-all data-[state=active]:text-foreground data-[state=active]:bg-card data-[state=active]:shadow-xs data-[state=active]:font-semibold cursor-pointer"
               >
                 {{ view.label }}
               </TabsTrigger>
@@ -881,15 +881,19 @@ onMounted(() => {
         </Tabs>
         <div class="flex gap-1.5 items-center shrink-0">
           <Button
-            variant="ghost" size="xs" class="h-7 px-2.5 rounded-sm border-none bg-background/60 hover:bg-background"
+            variant="ghost" size="xs" class="h-8 px-3 rounded-sm border-none bg-background/60 hover:bg-background focus-visible:ring-2 focus-visible:ring-ring"
             :class="[selectedTaskIds.length === tasks.length && 'bg-background !text-foreground font-medium']"
+            :aria-pressed="selectedTaskIds.length === tasks.length"
+            title="显示全部线路"
             @click="showAllTasks"
           >
             全选
           </Button>
           <Button
-            variant="ghost" size="xs" class="h-7 px-2.5 rounded-sm border-none bg-background/60 hover:bg-background"
+            variant="ghost" size="xs" class="h-8 px-3 rounded-sm border-none bg-background/60 hover:bg-background focus-visible:ring-2 focus-visible:ring-ring"
             :class="[!selectedTaskIds.length && 'bg-background !text-foreground font-medium']"
+            :aria-pressed="!selectedTaskIds.length"
+            title="隐藏全部线路"
             @click="hideAllTasks"
           >
             全不选
@@ -929,9 +933,9 @@ onMounted(() => {
             role="checkbox" tabindex="0"
             :aria-checked="selectedTaskIds.includes(task.id)"
             :aria-label="`${task.name} 图例显示`"
-            class="flex cursor-pointer select-none items-center gap-3 rounded-md p-2 transition-all bg-card border border-border/70 hover:border-foreground/30 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            class="flex cursor-pointer select-none items-center gap-2.5 rounded-md p-2 transition-all bg-card border border-border/70 hover:border-foreground/30 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
             :class="[
-              !selectedTaskIds.includes(task.id) && 'opacity-30',
+              !selectedTaskIds.includes(task.id) && 'opacity-60',
             ]"
             :onmouseover="(e: MouseEvent) => ((e.currentTarget as HTMLElement).style.borderColor = task.color)"
             :onmouseout="(e: MouseEvent) => ((e.currentTarget as HTMLElement).style.borderColor = '')"
@@ -939,6 +943,15 @@ onMounted(() => {
             @keydown.enter.prevent="toggleTask(task.id)"
             @keydown.space.prevent="toggleTask(task.id)"
           >
+            <span
+              class="grid size-4 shrink-0 place-items-center rounded-[4px] border transition-colors"
+              :class="selectedTaskIds.includes(task.id)
+                ? 'border-foreground/70 bg-foreground text-background'
+                : 'border-border/80 bg-background'"
+              aria-hidden="true"
+            >
+              <Icon v-if="selectedTaskIds.includes(task.id)" icon="tabler:check" :width="11" :height="11" />
+            </span>
             <div class="flex-1 min-w-0">
               <div class="flex gap-2 items-center">
                 <div class="rounded h-4 w-1" :style="{ backgroundColor: task.color }" />
@@ -1011,10 +1024,10 @@ onMounted(() => {
 
         <div class="flex flex-wrap gap-2 items-center py-2">
           <!-- 可视化指标开关组合 -->
-          <div class="flex items-center p-0.5 bg-muted/80 dark:bg-muted/60 border border-border/60 rounded-md h-8 gap-0.5">
+          <div class="flex items-center p-0.5 bg-muted/80 dark:bg-muted/60 border border-border/60 rounded-md h-9 gap-0.5">
             <button
               type="button"
-              class="h-7 px-3 text-xs rounded-[5px] transition-all cursor-pointer select-none"
+              class="h-8 px-3 text-xs rounded-[5px] transition-all cursor-pointer select-none"
               :class="showDelay ? 'bg-card text-foreground shadow-xs font-semibold' : 'text-muted-foreground hover:text-foreground'"
               @click="showDelay = !showDelay"
             >
@@ -1022,7 +1035,7 @@ onMounted(() => {
             </button>
             <button
               type="button"
-              class="h-7 px-3 text-xs rounded-[5px] transition-all cursor-pointer select-none"
+              class="h-8 px-3 text-xs rounded-[5px] transition-all cursor-pointer select-none"
               :class="showLoss ? 'bg-card text-foreground shadow-xs font-semibold' : 'text-muted-foreground hover:text-foreground'"
               @click="showLoss = !showLoss"
             >
@@ -1031,7 +1044,7 @@ onMounted(() => {
             <div class="flex items-center gap-0.5 pl-0.5">
               <button
                 type="button"
-                class="h-7 px-3 text-xs rounded-[5px] transition-all cursor-pointer select-none"
+                class="h-8 px-3 text-xs rounded-[5px] transition-all cursor-pointer select-none"
                 :class="cutPeak ? 'bg-card text-foreground shadow-xs font-semibold' : 'text-muted-foreground hover:text-foreground'"
                 @click="cutPeak = !cutPeak"
               >

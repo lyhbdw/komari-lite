@@ -424,20 +424,19 @@ function copyText(text?: string, label?: string) {
                   <Icon icon="icon-park-outline:transfer-data" :width="14" :height="14" />
                   <span class="text-xs sm:text-sm">总流量</span>
                   <div class="flex-1" />
-                  <div class="hidden sm:flex items-center gap-1.5 text-[11px] font-mono tabular-nums text-muted-foreground">
-                    <span class="flex items-center gap-0.5">
+                  <div class="flex items-center gap-2 text-[11px] font-mono tabular-nums text-muted-foreground">
+                    <span class="flex items-center gap-0.5" :title="`上行 ${formatBytes(data?.net_total_up ?? 0)}`">
                       <Icon icon="tabler:chevron-up" width="11" height="11" class="text-emerald-500" />
-                      {{ formatBytes(data?.net_total_up ?? 0) }}
+                      <span class="hidden sm:inline text-[10px] text-muted-foreground/80">上行</span>{{ formatBytes(data?.net_total_up ?? 0) }}
                     </span>
-                    <span class="opacity-40">/</span>
-                    <span class="flex items-center gap-0.5">
+                    <span class="flex items-center gap-0.5" :title="`下行 ${formatBytes(data?.net_total_down ?? 0)}`">
                       <Icon icon="tabler:chevron-down" width="11" height="11" class="text-sky-500" />
-                      {{ formatBytes(data?.net_total_down ?? 0) }}
+                      <span class="hidden sm:inline text-[10px] text-muted-foreground/80">下行</span>{{ formatBytes(data?.net_total_down ?? 0) }}
                     </span>
                   </div>
                 </div>
-                <span class="text-xs sm:text-sm break-all font-mono tabular-nums">
-                  {{ trafficUsageText }}
+                <span class="text-xs sm:text-sm break-all font-mono tabular-nums" :title="`已用 / 总量：${trafficUsageText}`">
+                  <span class="text-[10px] text-muted-foreground/80">已用</span> {{ trafficUsageText }}
                 </span>
               </div>
             </div>
@@ -446,12 +445,17 @@ function copyText(text?: string, label?: string) {
                 <Icon icon="icon-park-outline:dashboard-one" :width="14" :height="14" />
                 <span class="text-xs sm:text-sm">网络速率</span>
               </div>
-              <span class="text-xs sm:text-sm break-all flex flex-row flex-wrap items-center gap-1 font-mono tabular-nums">
-                <Icon icon="tabler:chevron-up" width="12" height="12" />
-                {{ formatBytesPerSecond(data?.net_out ?? 0) }}
-                <span class="px-0.5" />
-                <Icon icon="tabler:chevron-down" width="12" height="12" />
-                {{ formatBytesPerSecond(data?.net_in ?? 0) }}
+              <span class="text-xs sm:text-sm break-all flex flex-row flex-wrap items-center gap-x-2 gap-y-0.5 font-mono tabular-nums">
+                <span class="inline-flex items-center gap-1">
+                  <Icon icon="tabler:chevron-up" width="12" height="12" class="text-emerald-500" />
+                  <span class="text-[10px] text-muted-foreground/80">上行</span>
+                  {{ formatBytesPerSecond(data?.net_out ?? 0) }}
+                </span>
+                <span class="inline-flex items-center gap-1">
+                  <Icon icon="tabler:chevron-down" width="12" height="12" class="text-sky-500" />
+                  <span class="text-[10px] text-muted-foreground/80">下行</span>
+                  {{ formatBytesPerSecond(data?.net_in ?? 0) }}
+                </span>
               </span>
             </div>
           </div>
