@@ -21,10 +21,14 @@ interface NodePingBar {
 }
 
 interface NodePingNetworkDisplay {
+  taskId: number
   name: string
+  label: string
   shortName: string
   latency: string
+  loss: number
   toneClass: string
+  bars: NodePingBar[]
 }
 
 interface UseNodePingDisplayOptions {
@@ -83,13 +87,69 @@ function getNetworkShortName(name: string): string {
   return name.slice(0, 2)
 }
 
-function toNetworkDisplay(stat: NodePingPerTaskStat): NodePingNetworkDisplay {
+function getNetworkLabel(name: string, isZh: boolean): string {
+  if (name.includes('电信') || name.toUpperCase().includes('CT'))
+    return isZh ? '电信' : 'Telecom'
+  if (name.includes('联通') || name.toUpperCase().includes('CU'))
+    return isZh ? '联通' : 'Unicom'
+  if (name.includes('移动') || name.toUpperCase().includes('CM'))
+    return isZh ? '移动' : 'Mobile'
+  return name
+}
+
+function getNetworkHistoryBarClass(point: NonNullable<NodePingPerTaskStat['history']>[number]): string {
+  if (point.latency === null && point.loss === null)
+    return 'bg-muted-foreground/15'
+  if (point.loss !== null && point.loss >= 100)
+    return 'bg-rose-500/70'
+  if (point.loss !== null && point.loss > 0)
+    return getLossToneClass(point.loss)
+  if (point.latency === null)
+    return 'bg-muted-foreground/15'
+  return getLatencyToneClass(point.latency)
+}
+
+function buildNetworkBars(stat: NodePingPerTaskStat): NodePingBar[] {
+  const history = stat.history
+  if (!history?.length) {
+    return Array.from({ length: NODE_PING_BAR_COUNT }, (_, index) => ({
+      key: `${stat.taskId}-empty-${index}`,
+      className: 'bg-muted-foreground/10',
+      tooltip: '暂无历史',
+    }))
+  }
+
+  return history.map((point, index) => {
+    const time = formatDateTime(point.time, 'HH:mm:ss')
+    if (point.latency === null && point.loss === null) {
+      return {
+        key: `${stat.taskId}-${point.time}-${index}`,
+        className: 'bg-muted-foreground/15',
+        tooltip: `${time}\nN/A`,
+      }
+    }
+
+    const latencyText = point.latency === null ? '超时' : `${Math.round(point.latency)} ms`
+    const lossText = point.loss === null ? '' : `\n丢包 ${point.loss.toFixed(1)}%`
+    return {
+      key: `${stat.taskId}-${point.time}-${index}`,
+      className: getNetworkHistoryBarClass(point),
+      tooltip: `${time}\n${latencyText}${lossText}`,
+    }
+  })
+}
+
+function toNetworkDisplay(stat: NodePingPerTaskStat, isZh: boolean): NodePingNetworkDisplay {
   const isBlocked = stat.loss >= 99 || stat.avgLatency < 0 || (stat.avgLatency === 0 && stat.loss > 0)
   return {
+    taskId: stat.taskId,
     name: stat.name,
+    label: getNetworkLabel(stat.name, isZh),
     shortName: getNetworkShortName(stat.name),
     latency: isBlocked ? '--' : `${Math.round(stat.avgLatency)}ms`,
+    loss: stat.loss,
     toneClass: isBlocked ? 'text-rose-500/75 font-mono' : getPingToneClass(stat.avgLatency),
+    bars: buildNetworkBars(stat),
   }
 }
 
@@ -121,12 +181,19 @@ export function useNodePingDisplay(
     const ping = realtimePingMap.value
     if (!ping)
       return []
-    return Object.entries(ping).map(([taskIdStr, stat]) => ({
-      taskId: Number(taskIdStr),
-      name: stat.name || `Ping ${taskIdStr}`,
-      avgLatency: stat.avg,
-      loss: stat.loss,
-    }))
+    const historyByTaskId = new Map(
+      pingStats.perTaskStats.value.map(stat => [stat.taskId, stat.history]),
+    )
+    return Object.entries(ping).map(([taskIdStr, stat]) => {
+      const taskId = Number(taskIdStr)
+      return {
+        taskId,
+        name: stat.name || `Ping ${taskIdStr}`,
+        avgLatency: stat.avg,
+        loss: stat.loss,
+        history: historyByTaskId.get(taskId),
+      }
+    })
   })
 
   const hasRealtimePing = computed(() => realtimePerTaskStats.value.length > 0)
@@ -290,10 +357,11 @@ export function useNodePingDisplay(
   const topPingNetworks = computed(() => {
     const perTaskStats = effectivePerTaskStats.value
     const configuredNames = appStore.pingNetworkOrder
+    const isZh = appStore.lang === 'zh-CN'
 
     // 未配置自定义顺序时保持默认行为：按 taskId 顺序取前 3 条
     if (!configuredNames.length)
-      return perTaskStats.slice(0, PING_NETWORK_DISPLAY_COUNT).map(toNetworkDisplay)
+      return perTaskStats.slice(0, PING_NETWORK_DISPLAY_COUNT).map(stat => toNetworkDisplay(stat, isZh))
 
     const statsByName = new Map(perTaskStats.map(stat => [stat.name, stat]))
     const selected: NodePingPerTaskStat[] = []
@@ -320,7 +388,7 @@ export function useNodePingDisplay(
       }
     }
 
-    return selected.map(toNetworkDisplay)
+    return selected.map(stat => toNetworkDisplay(stat, isZh))
   })
 
   return {

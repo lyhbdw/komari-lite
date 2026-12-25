@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import { Icon } from '@iconify/vue'
-import { computed, nextTick, onMounted, ref, useId, watch } from 'vue'
-import { Button } from '@/components/ui/button'
+import { computed, onMounted, ref, useId, watch } from 'vue'
 import { useAppStore } from '@/stores/app'
 
 const appStore = useAppStore()
@@ -49,24 +48,7 @@ const countryCode = ref('')
 const visitTime = ref(formatVisitTime(new Date()))
 const flagVisible = ref(true)
 const expand = ref(false)
-const hidden = ref(false)
 const visitorContentId = useId()
-const toggleButton = ref<InstanceType<typeof Button> | null>(null)
-const restoreButton = ref<InstanceType<typeof Button> | null>(null)
-// Local Iconify data keeps these controls from requesting additional icons.
-const chevronIcon = { width: 24, height: 24, body: '<path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="m6 9 6 6 6-6"/>' }
-const closeIcon = { width: 24, height: 24, body: '<path fill="none" stroke="currentColor" stroke-linecap="round" stroke-width="2" d="m6 6 12 12M6 18 18 6"/>' }
-
-function hideVisitorInfo(): void {
-  expand.value = false
-  hidden.value = true
-  void nextTick(() => restoreButton.value?.$el?.focus())
-}
-
-function restoreVisitorInfo(): void {
-  hidden.value = false
-  void nextTick(() => toggleButton.value?.$el?.focus())
-}
 
 const subtitle = computed(() => loading.value ? '检测中' : location.value || '网络访客')
 const flagSrc = computed(() => countryCode.value ? `/assets/flags/${countryCode.value}.svg` : '')
@@ -441,78 +423,76 @@ onMounted(() => {
 </script>
 
 <template>
-  <div class="pointer-events-none fixed inset-x-0 bottom-2.5 z-30 flex justify-center">
-    <div
-      v-if="!hidden"
-      class="pointer-events-auto flex items-start gap-2 cursor-default p-1.5 px-3 border border-border/80 shadow-md transition-[border-radius,transform,background-color,box-shadow] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] bg-card/95 backdrop-blur-md"
+  <div class="pointer-events-none fixed inset-x-0 bottom-2.5 z-30 flex justify-center px-2">
+    <button
+      type="button"
+      :aria-label="expand ? '收起访客信息' : '展开访客信息'"
+      :title="expand ? '点击收起访客信息' : '点击展开访客信息'"
+      :aria-expanded="expand" :aria-controls="visitorContentId" :aria-describedby="visitorContentId"
+      class="pointer-events-auto flex max-w-full cursor-pointer items-center border border-border/70 bg-card/90 px-3 py-1.5 text-left shadow-lg shadow-foreground/10 ring-1 ring-background/60 backdrop-blur-xl transition-[border-radius,transform,background-color,box-shadow] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
       :class="[
         expand
-          ? 'rounded-lg max-w-[26rem] -translate-y-1 bg-card shadow-lg'
-          : 'rounded-xl',
+          ? 'rounded-xl max-w-[26rem] -translate-y-1 bg-card shadow-xl'
+          : 'rounded-[15px]',
       ]"
+      @click.stop="expand = !expand"
     >
       <TransitionGroup
         :id="visitorContentId"
-        tag="div"
+        tag="span"
         name="visitor-pill"
-        class="transition-all duration-300 ease-[cubic-bezier(0.22,1,0.36,1)]"
-        :class="[expand ? 'grid grid-cols-2 items-start justify-start gap-x-3 gap-y-2' : 'flex flex-nowrap items-center justify-center gap-x-3 gap-y-1']"
+        class="min-w-0 transition-all duration-300 ease-[cubic-bezier(0.22,1,0.36,1)]"
+        :class="[expand ? 'grid grid-cols-[minmax(0,max-content)_minmax(0,max-content)] items-start justify-start gap-x-3 gap-y-2' : 'flex max-w-full flex-nowrap items-center justify-center gap-x-2.5 gap-y-1']"
       >
-        <div
+        <span
           v-for="(item, index) in visibleRows" :key="item.icon"
+          :role="item.icon === 'tabler:brand-socket-io' ? 'group' : undefined"
+          :aria-label="item.icon === 'tabler:brand-socket-io' ? `访客 IP：${item.value}` : undefined"
           class="flex min-w-0 items-center gap-1 rounded-full transition-transform duration-300 ease-[cubic-bezier(0.22,1,0.36,1)]"
+          :class="!expand && item.icon === 'tabler:browser' ? 'hidden md:flex' : ''"
           :style="getItemTransitionStyle(index)"
         >
           <img
             v-if="item.icon === 'tabler:world-pin' && flagSrc && flagVisible" :src="flagSrc" :alt="countryCode"
             class="h-4 w-4 object-cover" @error="handleFlagError"
           >
-          <div
-            v-else
+          <span
+            v-else-if="item.icon !== 'tabler:brand-socket-io' || expand"
             class="flex h-4 w-4 shrink-0 items-center justify-center rounded bg-emerald-500/10 text-emerald-600"
           >
             <Icon :icon="item.icon" :width="14" :height="14" />
-          </div>
-          <div
-            class="min-w-0 transition-[opacity,transform] duration-220 ease-[cubic-bezier(0.22,1,0.36,1)]"
-            :class="[expand || !index ? 'block opacity-100 translate-y-0' : 'hidden md:block md:opacity-100', !expand && index ? 'md:translate-y-0' : '']"
+          </span>
+          <span
+            v-if="item.icon === 'tabler:brand-socket-io' && !expand"
+            class="shrink-0 text-xs font-medium text-muted-foreground"
+            aria-hidden="true"
           >
-            <div v-if="loading" class="h-2 w-15 animate-pulse rounded-full bg-muted/70" />
-            <p
-              v-else class="max-w-30 text-xs font-medium text-muted-foreground sm:max-w-50"
-              :class="expand && item.icon === 'tabler:brand-socket-io' ? 'whitespace-normal break-all' : 'truncate'"
+            IP
+          </span>
+          <span
+            class="min-w-0 transition-[opacity,transform] duration-220 ease-[cubic-bezier(0.22,1,0.36,1)]"
+            :class="[
+              expand || !index || item.icon === 'tabler:brand-socket-io' ? 'block opacity-100 translate-y-0' : 'hidden md:block md:opacity-100',
+              !expand && index && item.icon !== 'tabler:brand-socket-io' ? 'md:translate-y-0' : '',
+            ]"
+          >
+            <span v-if="loading" class="block h-2 w-15 animate-pulse rounded-full bg-muted/70" />
+            <span
+              v-else data-visitor-value class="block text-xs font-medium text-muted-foreground"
+              :class="[
+                expand && item.icon === 'tabler:brand-socket-io'
+                  ? 'max-w-full whitespace-normal break-all'
+                  : item.icon === 'tabler:brand-socket-io'
+                    ? 'max-w-28 truncate'
+                    : 'max-w-30 truncate sm:max-w-50',
+              ]"
             >
               {{ item.value }}
-            </p>
-          </div>
-        </div>
+            </span>
+          </span>
+        </span>
       </TransitionGroup>
-      <div class="-my-1 flex shrink-0 items-center gap-1">
-        <Button
-          ref="toggleButton" type="button" variant="ghost" size="icon-xs"
-          :aria-label="expand ? '收起访客信息' : '展开访客信息'"
-          :title="expand ? '收起访客信息' : '展开访客信息'"
-          :aria-expanded="expand" :aria-controls="visitorContentId"
-          @click.stop="expand = !expand"
-        >
-          <Icon :icon="chevronIcon" aria-hidden="true" data-icon="inline-start" :class="{ 'rotate-180': expand }" />
-        </Button>
-        <Button
-          type="button" variant="ghost" size="icon-xs"
-          aria-label="隐藏访客信息" title="隐藏访客信息"
-          @click.stop="hideVisitorInfo"
-        >
-          <Icon :icon="closeIcon" aria-hidden="true" data-icon="inline-start" />
-        </Button>
-      </div>
-    </div>
-    <Button
-      v-else ref="restoreButton" type="button" variant="outline" size="xs"
-      class="pointer-events-auto" aria-label="显示访客信息"
-      @click.stop="restoreVisitorInfo"
-    >
-      显示访客信息
-    </Button>
+    </button>
   </div>
 </template>
 

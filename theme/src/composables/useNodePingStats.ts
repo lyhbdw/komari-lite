@@ -61,6 +61,7 @@ export interface NodePingPerTaskStat {
   name: string
   avgLatency: number
   loss: number
+  history?: NodePingHistoryPoint[]
 }
 
 export const NODE_PING_BAR_COUNT = 10
@@ -439,7 +440,7 @@ function buildStats(records: PingRecord[], tasks: PingTaskInfo[]): NodePingStats
       ? (taskRecs.length - validValues.length) / taskRecs.length * 100
       : 100
     const name = taskNameMap.get(taskId) ?? `Ping ${taskId}`
-    return { taskId, name, avgLatency, loss }
+    return { taskId, name, avgLatency, loss, history: buildPingHistory(taskRecs) }
   })
     .sort((a, b) => (taskOrderMap.get(a.taskId) ?? 0) - (taskOrderMap.get(b.taskId) ?? 0))
 
