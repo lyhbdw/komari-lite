@@ -934,7 +934,17 @@ onUnmounted(() => {
       {{ error }}
     </div>
     <div v-else-if="remoteData.length === 0 && !loading" class="py-8">
-      <Empty description="暂无负载数据" />
+      <Empty :description="`暂无负载数据（${selectedView}）`">
+        <template #extra>
+          <button
+            type="button"
+            class="h-8 rounded-md border border-border/70 bg-card px-3 text-xs font-medium text-foreground transition-colors hover:bg-muted/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            @click="fetchData()"
+          >
+            刷新数据
+          </button>
+        </template>
+      </Empty>
     </div>
 
     <!-- 图表网格 -->
@@ -944,148 +954,148 @@ onUnmounted(() => {
         size="small"
         class="border border-border/80 rounded-lg bg-card hover:border-foreground/30 hover:shadow-xs transition-all shadow-[0_1px_2px_rgba(0,0,0,0.03)]"
       >
-          <template #header>
-            <div class="flex items-center justify-between">
-              <span class="text-base font-bold">CPU</span>
-              <div v-if="latestStatus?.cpu != null" class="text-xs flex gap-0.5 items-baseline font-mono tabular-nums">
-                <span>{{ latestStatus.cpu.toFixed(1) }}</span>
-                <span>%</span>
-              </div>
+        <template #header>
+          <div class="flex items-center justify-between">
+            <span class="text-base font-bold">CPU</span>
+            <div v-if="latestStatus?.cpu != null" class="text-xs flex gap-0.5 items-baseline font-mono tabular-nums">
+              <span>{{ latestStatus.cpu.toFixed(1) }}</span>
+              <span>%</span>
+            </div>
+            <span v-else>-</span>
+          </div>
+        </template>
+        <div class="h-48">
+          <VChart :option="cpuChartOption" autoresize />
+        </div>
+      </CardX>
+
+      <!-- 内存卡片 -->
+      <CardX
+        size="small"
+        class="border border-border/80 rounded-md bg-card hover:border-foreground/30 transition-all"
+      >
+        <template #header>
+          <div class="flex items-center justify-between">
+            <span class="text-base font-bold">内存</span>
+            <div class="text-xs flex gap-1 items-baseline font-mono tabular-nums">
+              <template v-if="latestStatus?.ram != null">
+                <span>{{ formatBytesSplit(latestStatus.ram).value }}</span>
+                <span>{{ formatBytesSplit(latestStatus.ram).unit }}</span>
+              </template>
+              <span v-else>-</span>
+              <span>·</span>
+              <template v-if="nodeInfo?.mem_total">
+                <span>{{
+                  formatBytesSplit(nodeInfo.mem_total).value }}</span>
+                <span>{{ formatBytesSplit(nodeInfo.mem_total).unit }}</span>
+              </template>
               <span v-else>-</span>
             </div>
-          </template>
-          <div class="h-48">
-            <VChart :option="cpuChartOption" autoresize />
           </div>
-        </CardX>
+        </template>
+        <div class="h-48">
+          <VChart :option="memoryChartOption" autoresize />
+        </div>
+      </CardX>
 
-        <!-- 内存卡片 -->
-        <CardX
-          size="small"
-          class="border border-border/80 rounded-md bg-card hover:border-foreground/30 transition-all"
-        >
-          <template #header>
-            <div class="flex items-center justify-between">
-              <span class="text-base font-bold">内存</span>
-              <div class="text-xs flex gap-1 items-baseline font-mono tabular-nums">
-                <template v-if="latestStatus?.ram != null">
-                  <span>{{ formatBytesSplit(latestStatus.ram).value }}</span>
-                  <span>{{ formatBytesSplit(latestStatus.ram).unit }}</span>
-                </template>
-                <span v-else>-</span>
-                <span>·</span>
-                <template v-if="nodeInfo?.mem_total">
-                  <span>{{
-                    formatBytesSplit(nodeInfo.mem_total).value }}</span>
-                  <span>{{ formatBytesSplit(nodeInfo.mem_total).unit }}</span>
-                </template>
-                <span v-else>-</span>
-              </div>
+      <!-- 磁盘卡片 -->
+      <CardX
+        size="small"
+        class="border border-border/80 rounded-md bg-card hover:border-foreground/30 transition-all"
+      >
+        <template #header>
+          <div class="flex items-center justify-between">
+            <span class="text-base font-bold">磁盘</span>
+            <div class="text-xs flex gap-1 items-baseline font-mono tabular-nums">
+              <template v-if="latestStatus?.disk != null">
+                <span>{{ formatBytesSplit(latestStatus.disk).value }}</span>
+                <span>{{ formatBytesSplit(latestStatus.disk).unit }}</span>
+              </template>
+              <span v-else>-</span>
+              <span>·</span>
+              <template v-if="nodeInfo?.disk_total">
+                <span>{{ formatBytesSplit(nodeInfo.disk_total).value }}</span>
+                <span>{{ formatBytesSplit(nodeInfo.disk_total).unit }}</span>
+              </template>
+              <span v-else>-</span>
             </div>
-          </template>
-          <div class="h-48">
-            <VChart :option="memoryChartOption" autoresize />
           </div>
-        </CardX>
+        </template>
+        <div class="h-48">
+          <VChart :option="diskChartOption" autoresize />
+        </div>
+      </CardX>
 
-        <!-- 磁盘卡片 -->
-        <CardX
-          size="small"
-          class="border border-border/80 rounded-md bg-card hover:border-foreground/30 transition-all"
-        >
-          <template #header>
-            <div class="flex items-center justify-between">
-              <span class="text-base font-bold">磁盘</span>
-              <div class="text-xs flex gap-1 items-baseline font-mono tabular-nums">
-                <template v-if="latestStatus?.disk != null">
-                  <span>{{ formatBytesSplit(latestStatus.disk).value }}</span>
-                  <span>{{ formatBytesSplit(latestStatus.disk).unit }}</span>
+      <!-- 网络卡片 -->
+      <CardX
+        size="small"
+        class="border border-border/80 rounded-md bg-card hover:border-foreground/30 transition-all"
+      >
+        <template #header>
+          <div class="flex items-center justify-between">
+            <span class="text-base font-bold">网络</span>
+            <div class="text-xs flex gap-2 items-baseline font-mono tabular-nums">
+              <span class="flex flex-row items-center justify-center gap-0.5">
+                <Icon icon="tabler:chevron-up" width="12" height="12" class="text-emerald-500" />
+                <template v-if="latestStatus?.net_out != null">
+                  {{ formatBytesSplit(latestStatus.net_out).value }}
+                  {{ formatBytesSplit(latestStatus.net_out).unit }}/s
                 </template>
-                <span v-else>-</span>
-                <span>·</span>
-                <template v-if="nodeInfo?.disk_total">
-                  <span>{{ formatBytesSplit(nodeInfo.disk_total).value }}</span>
-                  <span>{{ formatBytesSplit(nodeInfo.disk_total).unit }}</span>
+                <template v-else>-</template>
+              </span>
+              <span class="flex flex-row items-center justify-center gap-0.5">
+                <Icon icon="tabler:chevron-down" width="12" height="12" class="text-sky-500" />
+                <template v-if="latestStatus?.net_in != null">
+                  {{ formatBytesSplit(latestStatus.net_in).value }}
+                  {{ formatBytesSplit(latestStatus.net_in).unit }}/s
                 </template>
-                <span v-else>-</span>
-              </div>
-            </div>
-          </template>
-          <div class="h-48">
-            <VChart :option="diskChartOption" autoresize />
-          </div>
-        </CardX>
-
-        <!-- 网络卡片 -->
-        <CardX
-          size="small"
-          class="border border-border/80 rounded-md bg-card hover:border-foreground/30 transition-all"
-        >
-          <template #header>
-            <div class="flex items-center justify-between">
-              <span class="text-base font-bold">网络</span>
-              <div class="text-xs flex gap-2 items-baseline font-mono tabular-nums">
-                <span class="flex flex-row items-center justify-center gap-0.5">
-                  <Icon icon="tabler:chevron-up" width="12" height="12" class="text-emerald-500" />
-                  <template v-if="latestStatus?.net_out != null">
-                    {{ formatBytesSplit(latestStatus.net_out).value }}
-                    {{ formatBytesSplit(latestStatus.net_out).unit }}/s
-                  </template>
-                  <template v-else>-</template>
-                </span>
-                <span class="flex flex-row items-center justify-center gap-0.5">
-                  <Icon icon="tabler:chevron-down" width="12" height="12" class="text-sky-500" />
-                  <template v-if="latestStatus?.net_in != null">
-                    {{ formatBytesSplit(latestStatus.net_in).value }}
-                    {{ formatBytesSplit(latestStatus.net_in).unit }}/s
-                  </template>
-                  <template v-else>-</template>
-                </span>
-              </div>
-            </div>
-          </template>
-          <div class="h-48">
-            <VChart :option="networkChartOption" autoresize />
-          </div>
-        </CardX>
-
-        <!-- 连接数卡片 -->
-        <CardX
-          size="small"
-          class="border border-border/80 rounded-md bg-card hover:border-foreground/30 transition-all"
-        >
-          <template #header>
-            <div class="flex items-center justify-between">
-              <span class="text-base font-bold">连接</span>
-              <div class="text-xs flex gap-1 items-baseline font-mono tabular-nums">
-                <span>TCP: {{ latestStatus?.connections ?? '-' }}</span>
-                <span>·</span>
-                <span>UDP: {{ latestStatus?.connections_udp ?? '-' }}</span>
-              </div>
-            </div>
-          </template>
-          <div class="h-48">
-            <VChart :option="connectionsChartOption" autoresize />
-          </div>
-        </CardX>
-
-        <!-- 进程卡片 -->
-        <CardX
-          size="small"
-          class="border border-border/80 rounded-md bg-card hover:border-foreground/30 transition-all"
-        >
-          <template #header>
-            <div class="flex items-center justify-between">
-              <span class="text-base font-bold">进程</span>
-              <span class="text-xs font-mono tabular-nums">
-                {{ latestStatus?.process ?? '-' }}
+                <template v-else>-</template>
               </span>
             </div>
-          </template>
-          <div class="h-48">
-            <VChart :option="processChartOption" autoresize />
           </div>
-        </CardX>
-      </div>
+        </template>
+        <div class="h-48">
+          <VChart :option="networkChartOption" autoresize />
+        </div>
+      </CardX>
+
+      <!-- 连接数卡片 -->
+      <CardX
+        size="small"
+        class="border border-border/80 rounded-md bg-card hover:border-foreground/30 transition-all"
+      >
+        <template #header>
+          <div class="flex items-center justify-between">
+            <span class="text-base font-bold">连接</span>
+            <div class="text-xs flex gap-1 items-baseline font-mono tabular-nums">
+              <span>TCP: {{ latestStatus?.connections ?? '-' }}</span>
+              <span>·</span>
+              <span>UDP: {{ latestStatus?.connections_udp ?? '-' }}</span>
+            </div>
+          </div>
+        </template>
+        <div class="h-48">
+          <VChart :option="connectionsChartOption" autoresize />
+        </div>
+      </CardX>
+
+      <!-- 进程卡片 -->
+      <CardX
+        size="small"
+        class="border border-border/80 rounded-md bg-card hover:border-foreground/30 transition-all"
+      >
+        <template #header>
+          <div class="flex items-center justify-between">
+            <span class="text-base font-bold">进程</span>
+            <span class="text-xs font-mono tabular-nums">
+              {{ latestStatus?.process ?? '-' }}
+            </span>
+          </div>
+        </template>
+        <div class="h-48">
+          <VChart :option="processChartOption" autoresize />
+        </div>
+      </CardX>
+    </div>
   </div>
 </template>

@@ -799,6 +799,7 @@ const pingChartOption = computed(() => {
     yAxis: {
       type: 'value',
       name: '延迟 (ms)',
+      scale: true,
       nameTextStyle: { color: chartThemeColors.value.textSecondary },
       axisLabel: { fontSize: 11, color: chartThemeColors.value.textSecondary, formatter: '{value}' },
       axisLine: { show: false },
@@ -903,7 +904,17 @@ onMounted(() => {
         {{ error }}
       </div>
       <div v-else-if="tasks.length === 0 && !loading" class="py-8">
-        <Empty description="暂无延迟数据" />
+        <Empty :description="`暂无延迟数据（${selectedView}）`">
+          <template #extra>
+            <button
+              type="button"
+              class="h-8 rounded-md border border-border/70 bg-card px-3 text-xs font-medium text-foreground transition-colors hover:bg-muted/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              @click="fetchRecords()"
+            >
+              刷新数据
+            </button>
+          </template>
+        </Empty>
       </div>
       <div v-else-if="tasks.length === 0 && loading" class="h-64 w-full" />
 
@@ -915,13 +926,18 @@ onMounted(() => {
         >
           <div
             v-for="task in latestValues" :key="task.id"
-            class="flex cursor-pointer select-none items-center gap-3 rounded-md p-2 transition-all bg-card border border-border/70 hover:border-foreground/30"
+            role="checkbox" tabindex="0"
+            :aria-checked="selectedTaskIds.includes(task.id)"
+            :aria-label="`${task.name} 图例显示`"
+            class="flex cursor-pointer select-none items-center gap-3 rounded-md p-2 transition-all bg-card border border-border/70 hover:border-foreground/30 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
             :class="[
               !selectedTaskIds.includes(task.id) && 'opacity-30',
             ]"
             :onmouseover="(e: MouseEvent) => ((e.currentTarget as HTMLElement).style.borderColor = task.color)"
             :onmouseout="(e: MouseEvent) => ((e.currentTarget as HTMLElement).style.borderColor = '')"
             @click="toggleTask(task.id)"
+            @keydown.enter.prevent="toggleTask(task.id)"
+            @keydown.space.prevent="toggleTask(task.id)"
           >
             <div class="flex-1 min-w-0">
               <div class="flex gap-2 items-center">
@@ -958,7 +974,7 @@ onMounted(() => {
                         <span class="text-muted-foreground">P99</span>
                         <span class="font-medium">{{ Math.round(task.p99) }} ms</span>
                       </template>
-                      <template v-if="task.p99_p50_ratio !== undefined">
+                      <template v-if="task.p99_p50_ratio !== undefined && task.p99_p50_ratio > 0">
                         <span class="text-muted-foreground">波动率</span>
                         <span class="font-medium">{{ task.p99_p50_ratio.toFixed(2) }}</span>
                       </template>
@@ -984,7 +1000,7 @@ onMounted(() => {
                 </span>
                 <span class="opacity-40">·</span>
                 <span title="丢包率">丢包 {{ task.loss.toFixed(1) }}%</span>
-                <template v-if="task.p99_p50_ratio !== undefined">
+                <template v-if="task.p99_p50_ratio !== undefined && task.p99_p50_ratio > 0">
                   <span class="opacity-40">·</span>
                   <span title="波动率">波动 {{ task.p99_p50_ratio.toFixed(2) }}</span>
                 </template>
@@ -1034,9 +1050,13 @@ onMounted(() => {
           </div>
         </div>
 
+        <p v-if="showLoss" class="text-[11px] text-muted-foreground/90">
+          竖虚线表示该线路出现丢包的时间点。
+        </p>
+
         <!-- 图表 -->
         <div
-          class="h-80 rounded-md p-4 transition-all"
+          class="h-72 sm:h-80 rounded-md p-4 transition-all"
           :class="pickSurfaceClass('bg-background/60 hover:bg-background', 'bg-background/50 hover:bg-background backdrop-blur-xl')"
         >
           <VChart :option="pingChartOption" autoresize />
