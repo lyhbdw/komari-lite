@@ -23,8 +23,8 @@ import (
 // -ldflags -X (for example to rotate keys ahead of a source release). Neither
 // the controller, event params nor mirrors can override these pins.
 const (
-	defaultTrustedReleasePublicKey = "bDyG4MO5R8KC4fLlC/e2od6O/M9LIvCKi170fDqwtJg="
-	defaultTrustedReleaseKeyID     = "komari-release-2026-10"
+	defaultTrustedReleasePublicKey = "TuVRp+SxZ5oCVaxSBNx+NhP6rE3igfYFEz4orQP8cRc="
+	defaultTrustedReleaseKeyID     = "komari-operator-2026-12"
 )
 
 var (

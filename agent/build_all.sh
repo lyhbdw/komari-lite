@@ -17,7 +17,7 @@ set -eu
 VERSION="${1:-$(git describe --tags --abbrev=0 2>/dev/null || printf '%s' dev)}"
 CLEAN_VERSION="${VERSION#v}"
 KEY="${KOMARI_RELEASE_KEY:-}"
-KEY_ID="${KOMARI_RELEASE_KEY_ID:-komari-release-2026-10}"
+KEY_ID="${KOMARI_RELEASE_KEY_ID:-komari-operator-2026-12}"
 
 if [ -z "$KEY" ]; then
   for candidate in "/root/.komari-release/release.key" "${HOME}/.komari-release/release.key" "./release.key"; do
