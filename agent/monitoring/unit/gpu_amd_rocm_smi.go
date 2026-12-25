@@ -108,7 +108,7 @@ func (rsmi *ROCmSMI) gatherDetailedInfo() ([]AMDGPUInfo, error) {
 				// 获取使用率
 				if utilizationData, exists := cardData["GPU use (%)"]; exists {
 					if utilizationStr, ok := utilizationData.(string); ok {
-						if usage, err := parseAMDPercentage(utilizationStr); err == nil {
+						if usage, err := parsePercentageValue(utilizationStr); err == nil {
 							gpuInfo.Utilization = usage
 						}
 					}
@@ -146,24 +146,6 @@ func (rsmi *ROCmSMI) gatherDetailedInfo() ([]AMDGPUInfo, error) {
 	}
 
 	return gpuInfos, nil
-}
-
-// 解析AMD百分比值 (例如 "25" -> 25.0)
-func parseAMDPercentage(value string) (float64, error) {
-	cleaned := strings.TrimSpace(value)
-	cleaned = strings.TrimSuffix(cleaned, "%")
-	cleaned = strings.TrimSpace(cleaned)
-
-	if cleaned == "" {
-		return 0.0, nil
-	}
-
-	result, err := strconv.ParseFloat(cleaned, 64)
-	if err != nil {
-		return 0.0, err
-	}
-
-	return result, nil
 }
 
 // 解析AMD显存字节 (例如 "1073741824" -> 1073741824字节)

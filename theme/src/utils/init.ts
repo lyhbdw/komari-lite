@@ -4,11 +4,13 @@
  */
 
 import type { Client, KomariRpc, NodeStatus } from '@/utils/rpc'
+import { watch } from 'vue'
 import { toast } from 'vue-sonner'
 import { useAppStore } from '@/stores/app'
 import { useNodesStore } from '@/stores/nodes'
 import { getSharedApi } from '@/utils/api'
 import { getSharedRpc, RpcError } from '@/utils/rpc'
+import { acceptTelemetry, invalidateTelemetry, isTelemetryRejection, telemetryEpoch } from '@/utils/telemetryScope'
 
 /** 初始化配置 */
 interface InitConfig {
@@ -31,17 +33,56 @@ class InitManager {
   private nodesStore: ReturnType<typeof useNodesStore>
   private pollTimer: ReturnType<typeof setInterval> | null = null
   private reconnectTimer: ReturnType<typeof setTimeout> | null = null
-  private isPolling = false
+  private pollOwner: object | null = null
   private isInitialized = false
+  private isDestroyed = false
+  private readonly requestController = new AbortController()
   private useWebSocket: boolean | null = null // 根据主题配置决定
   private wsCloseUnsubscribe: (() => void) | null = null
   private wsErrorUnsubscribe: (() => void) | null = null
   private clientPollTick = 0
+  private stopScopeWatch: () => void
+  private identity: string | null = null
+  private identityReview: { epoch: number, promise: Promise<void> } | null = null
+  private readonly handleIdentityReview = (): void => {
+    if (!this.isDestroyed)
+      void this.fetchUserInfo()
+  }
+
+  private readonly handleVisibilityChange = (): void => {
+    if (!document.hidden) {
+      // 切回前台：立即刷新，并恢复前台轮询间隔
+      this.poll()
+    }
+    this.startPolling()
+  }
+
   constructor(config: InitConfig = {}) {
     this.config = { ...DEFAULT_CONFIG, ...config }
     this.rpc = getSharedRpc()
     this.appStore = useAppStore()
     this.nodesStore = useNodesStore()
+    this.stopScopeWatch = watch(telemetryEpoch, () => {
+      this.nodesStore.clearNodes()
+      this.pollOwner = null
+      // A socket keeps its handshake identity. Stay on fresh HTTP until a new manager.
+      this.useWebSocket = false
+      this.clearReconnectTimer()
+      this.wsCloseUnsubscribe?.()
+      this.wsErrorUnsubscribe?.()
+      this.wsCloseUnsubscribe = null
+      this.wsErrorUnsubscribe = null
+      this.rpc.getClient().setTransport(false)
+      this.nodesStore.updateWsState('disconnected', 0)
+      this.identity = null
+      if (this.identityReview?.epoch !== telemetryEpoch.value)
+        this.identityReview = null
+      void this.fetchUserInfo()
+    }, { flush: 'sync' })
+    if (typeof window !== 'undefined') {
+      window.addEventListener?.('focus', this.handleIdentityReview)
+      window.addEventListener?.('pageshow', this.handleIdentityReview)
+    }
   }
 
   /**
@@ -76,6 +117,10 @@ class InitManager {
         this.fetchNodesData(),
       ])
 
+      if (this.isDestroyed) {
+        return
+      }
+
       // 2. 解除加载状态
       this.appStore.loading = false
 
@@ -87,7 +132,9 @@ class InitManager {
     catch (error) {
       console.error('[InitManager] Initialization failed:', error)
       // 即使失败也解除加载状态，显示错误页面
-      this.appStore.loading = false
+      if (!this.isDestroyed) {
+        this.appStore.loading = false
+      }
       throw error
     }
   }
@@ -96,22 +143,35 @@ class InitManager {
    * 健康检查 - 测试后端服务是否正常
    */
   private async healthCheck(): Promise<void> {
+    const epoch = telemetryEpoch.value
     try {
-      const result = await this.rpc.ping()
+      const result = await this.rpc.ping(this.requestController.signal)
       if (result !== 'pong') {
         throw new RpcError(-32000, 'Unexpected health check response')
       }
     }
     catch (error) {
-      if (error instanceof RpcError && error.code === 401) {
+      // A refusal may advance its own boundary, but cannot borrow a later one.
+      if (epoch !== telemetryEpoch.value
+        && (!(error instanceof RpcError) || error.telemetryEpoch !== telemetryEpoch.value)) {
+        return
+      }
+      if (error instanceof RpcError && error.code === 401 && isTelemetryRejection(error)) {
+        if (this.isDestroyed) {
+          return
+        }
         console.warn('[InitManager] Private site detected, redirecting to /admin')
         this.appStore.updateLoginState(false)
         this.appStore.loading = false
         location.href = '/admin'
         return
       }
+      if (isTelemetryRejection(error))
+        return
       console.error('[InitManager] Health check failed:', error)
-      this.appStore.connectionError = true
+      if (!this.isDestroyed) {
+        this.appStore.connectionError = true
+      }
       throw new Error('Backend service unavailable')
     }
   }
@@ -123,6 +183,9 @@ class InitManager {
     try {
       const api = getSharedApi()
       const publicSettings = await api.getPublicSettings()
+      if (this.isDestroyed) {
+        return
+      }
       this.appStore.publicSettings = publicSettings
     }
     catch (error) {
@@ -134,35 +197,68 @@ class InitManager {
   /**
    * 获取用户信息
    */
-  private async fetchUserInfo(): Promise<void> {
-    try {
-      const api = getSharedApi()
-      const userInfo = await api.getMe()
-      this.appStore.updateLoginState(userInfo.logged_in)
-    }
-    catch (error) {
-      this.appStore.updateLoginState(false)
-      console.error('[InitManager] Failed to fetch user info:', error)
-      // 非关键错误，继续初始化
-    }
+  private fetchUserInfo(): Promise<void> {
+    if (this.identityReview)
+      return this.identityReview.promise
+    const owner = { epoch: telemetryEpoch.value, promise: Promise.resolve() }
+    this.identityReview = owner
+    owner.promise = (async () => {
+      try {
+        const userInfo = await getSharedApi().getMe()
+        if (this.isDestroyed || owner.epoch !== telemetryEpoch.value)
+          return
+        const key = userInfo?.logged_in === false
+          ? 'guest'
+          : userInfo?.logged_in === true && typeof userInfo.uuid === 'string' && userInfo.uuid.trim() ? `user:${userInfo.uuid}` : null
+        if (!key)
+          return
+        if (this.identity !== null && this.identity !== key) {
+          const previous = owner.epoch++
+          invalidateTelemetry(previous)
+        }
+        this.identity = key
+        this.appStore.updateLoginState(userInfo.logged_in)
+      }
+      catch (error) {
+        if (!this.isDestroyed && owner.epoch === telemetryEpoch.value) {
+          if (isTelemetryRejection(error))
+            invalidateTelemetry(owner.epoch, true)
+          console.error('[InitManager] Failed to fetch user info:', error)
+        }
+      }
+    })().finally(() => {
+      if (this.identityReview === owner)
+        this.identityReview = null
+    })
+    return owner.promise
   }
 
   /**
    * 获取节点数据和最新状态
    */
   private async fetchNodesData(): Promise<void> {
+    const epoch = telemetryEpoch.value
     try {
       // 并行获取节点信息和最新状态
       const [clientsResult, statusesResult] = await Promise.all([
-        this.rpc.getNodes() as Promise<Record<string, Client>>,
-        this.rpc.getNodesLatestStatus() as Promise<Record<string, NodeStatus>>,
+        this.rpc.getNodes(this.requestController.signal) as Promise<Record<string, Client>>,
+        this.rpc.getNodesLatestStatus(this.requestController.signal) as Promise<Record<string, NodeStatus>>,
       ])
+
+      await this.identityReview?.promise
+      if (this.isDestroyed || epoch !== telemetryEpoch.value) {
+        return
+      }
 
       // 初始化节点数据
       this.nodesStore.initNodes(clientsResult, statusesResult)
+      acceptTelemetry(epoch)
     }
     catch (error) {
-      console.error('[InitManager] Failed to fetch nodes data:', error)
+      if (epoch !== telemetryEpoch.value)
+        return
+      if (!this.isDestroyed)
+        console.error('[InitManager] Failed to fetch nodes data:', error)
       throw error
     }
   }
@@ -173,7 +269,7 @@ class InitManager {
   private startWebSocketAndPolling(): void {
     // 根据主题配置决定初始连接模式
     const configuredMode = this.appStore.rpcTransportMode
-    this.useWebSocket = configuredMode === 'websocket'
+    this.useWebSocket ??= configuredMode === 'websocket'
     this.clearReconnectTimer()
 
     if (this.useWebSocket) {
@@ -203,12 +299,16 @@ class InitManager {
     const client = this.rpc.getClient()
 
     // 切换到 WebSocket 模式
+    const epoch = telemetryEpoch.value
     client.setTransport(true)
     this.nodesStore.updateWsState('connecting', this.nodesStore.wsReconnectAttempts)
 
     try {
       // 使用 ping 验证连接，10 秒超时
       await client.ensureWebSocketConnectedWithPing(10000)
+      if (this.isDestroyed || epoch !== telemetryEpoch.value) {
+        return
+      }
       this.nodesStore.updateWsState('connected', 0)
       this.clearReconnectTimer()
 
@@ -219,6 +319,9 @@ class InitManager {
       this.monitorWebSocketConnection()
     }
     catch (error) {
+      if (this.isDestroyed || epoch !== telemetryEpoch.value) {
+        return
+      }
       console.error('[InitManager] WebSocket connection failed:', error)
       this.nodesStore.updateWsState('disconnected')
       this.scheduleReconnect()
@@ -242,7 +345,7 @@ class InitManager {
         url,
       })
 
-      if (this.useWebSocket !== true || manuallyClosed) {
+      if (this.isDestroyed || this.useWebSocket !== true || manuallyClosed) {
         return
       }
 
@@ -259,7 +362,7 @@ class InitManager {
    * 安排重连
    */
   private scheduleReconnect(): void {
-    if (this.useWebSocket !== true) {
+    if (this.isDestroyed || this.useWebSocket !== true) {
       return
     }
 
@@ -281,7 +384,7 @@ class InitManager {
     this.reconnectTimer = setTimeout(async () => {
       this.reconnectTimer = null
 
-      if (this.useWebSocket !== true) {
+      if (this.isDestroyed || this.useWebSocket !== true) {
         return
       }
 
@@ -325,6 +428,10 @@ class InitManager {
    * 开始轮询（集成浏览器标签页前后台可见性感知，后台自动降频省电省流量）
    */
   private startPolling(): void {
+    if (this.isDestroyed) {
+      return
+    }
+
     if (this.pollTimer) {
       clearInterval(this.pollTimer)
     }
@@ -334,19 +441,9 @@ class InitManager {
       this.poll()
     }, interval)
 
-    // 绑定 visibilitychange 事件（单例绑定）
-    if (typeof document !== 'undefined' && !(this as any)._visibilityListenerBound) {
-      (this as any)._visibilityListenerBound = true
-      document.addEventListener('visibilitychange', () => {
-        if (!document.hidden) {
-          // 切回前台：立即执行一次刷新，并恢复前台高频轮询
-          this.poll()
-          this.startPolling()
-        } else {
-          // 切换到后台：平滑调整为后台降频轮询
-          this.startPolling()
-        }
-      })
+    // 稳定的回调由 DOM 去重，并在销毁时成对移除
+    if (typeof document !== 'undefined') {
+      document.addEventListener('visibilitychange', this.handleVisibilityChange)
     }
   }
 
@@ -363,11 +460,13 @@ class InitManager {
    * 执行轮询任务
    */
   private async poll(): Promise<void> {
-    if (this.isPolling) {
+    if (this.isDestroyed || this.pollOwner) {
       return
     }
 
-    this.isPolling = true
+    const owner = {}
+    this.pollOwner = owner
+    const epoch = telemetryEpoch.value
 
     try {
       this.clientPollTick++
@@ -378,14 +477,26 @@ class InitManager {
       const [clientsResult, statusesResult] = await Promise.all([
         // 1. 获取节点信息（按需）
         shouldFetchClients
-          ? (this.rpc.getNodes() as Promise<Record<string, Client>>)
+          ? (this.rpc.getNodes(this.requestController.signal) as Promise<Record<string, Client>>)
           : Promise.resolve(null),
         // 2. 获取节点最新状态
-        this.rpc.getNodesLatestStatus() as Promise<Record<string, NodeStatus>>,
+        this.rpc.getNodesLatestStatus(this.requestController.signal) as Promise<Record<string, NodeStatus>>,
       ])
+
+      if (this.isDestroyed || epoch !== telemetryEpoch.value) {
+        return
+      }
 
       // 更新节点信息（仅在重新获取时）
       if (clientsResult) {
+        const shrank = this.nodesStore.nodes.some(node =>
+          !clientsResult[node.uuid]
+          || (['ipv4', 'ipv6', 'version'] as const).some(key => node[key] && !clientsResult[node.uuid]?.[key]),
+        )
+        if (shrank) {
+          invalidateTelemetry(epoch)
+          return
+        }
         this.nodesStore.updateNodeClients(clientsResult)
       }
 
@@ -394,10 +505,16 @@ class InitManager {
         this.nodesStore.updateNodeStatuses(statusesResult)
       }
 
+      if (clientsResult)
+        acceptTelemetry(epoch)
+
       // 连接恢复正常，重置错误状态
       this.appStore.connectionError = false
     }
     catch (error) {
+      if (this.isDestroyed || epoch !== telemetryEpoch.value) {
+        return
+      }
       if (error instanceof RpcError) {
         console.error('[InitManager] Poll RPC error:', error.message)
       }
@@ -409,7 +526,8 @@ class InitManager {
       this.appStore.connectionError = true
     }
     finally {
-      this.isPolling = false
+      if (this.pollOwner === owner)
+        this.pollOwner = null
     }
   }
 
@@ -427,6 +545,17 @@ class InitManager {
    * 销毁管理器
    */
   destroy(): void {
+    this.isDestroyed = true
+    this.stopScopeWatch()
+    // Retire this manager's HTTP SDK owners without borrowing a replacement scope.
+    this.requestController.abort()
+    if (typeof window !== 'undefined') {
+      window.removeEventListener?.('focus', this.handleIdentityReview)
+      window.removeEventListener?.('pageshow', this.handleIdentityReview)
+    }
+    if (typeof document !== 'undefined') {
+      document.removeEventListener?.('visibilitychange', this.handleVisibilityChange)
+    }
     this.stopPolling()
     this.clearReconnectTimer()
     this.wsCloseUnsubscribe?.()

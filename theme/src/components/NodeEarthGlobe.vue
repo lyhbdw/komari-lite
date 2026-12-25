@@ -455,7 +455,7 @@ function formatRate(bytesPerSec: number): string {
     <template v-for="cluster in regionClusters" :key="cluster.code">
       <div
         :ref="bindClusterOverlayRef(cluster.code)"
-        class="absolute -top-7.5 left-0 z-10 pointer-events-none rounded transition-[opacity,filter] duration-500 hidden sm:block"
+        class="absolute -top-7.5 left-0 z-10 pointer-events-none rounded transition-[opacity,filter] duration-500"
       >
         <img
           :src="`/assets/flags/${cluster.code}.svg`" :alt="cluster.code"

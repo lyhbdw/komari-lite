@@ -17,6 +17,7 @@ import { formatChartTimeForTooltip as formatTimeForTooltip, getChartThemeColors 
 import { formatBytes, formatBytesSplit } from '@/utils/helper'
 import { fillMissingTimePoints } from '@/utils/recordHelper'
 import { getSharedRpc } from '@/utils/rpc'
+import { telemetryEpoch } from '@/utils/telemetryScope'
 
 const props = defineProps<{
   uuid: string
@@ -162,17 +163,30 @@ function statusToRecordFormat(records: StatusRecord[]): RecordFormat[] {
   }))
 }
 
-let activeRequestId = 0
-let inFlight = false
+let activeRequest: AbortController | undefined
+
+function cancelRequest() {
+  activeRequest?.abort()
+  activeRequest = undefined
+  loading.value = false
+  error.value = null
+}
+
+watch(telemetryEpoch, () => {
+  cancelRequest()
+  remoteData.value.length = 0
+  remoteData.value = []
+  isInitialLoad.value = true
+}, { flush: 'sync' })
 
 async function fetchRecentData() {
-  if (!props.uuid || inFlight)
+  if (!props.uuid || activeRequest)
     return
   if (typeof document !== 'undefined' && document.hidden)
     return
 
-  const reqId = ++activeRequestId
-  inFlight = true
+  const request = new AbortController()
+  activeRequest = request
 
   // 只在首次加载时显示 loading
   if (isInitialLoad.value) {
@@ -181,8 +195,8 @@ async function fetchRecentData() {
   error.value = null
 
   try {
-    const result = await rpc.getNodeRecentStatus(props.uuid)
-    if (reqId !== activeRequestId)
+    const result = await rpc.getNodeRecentStatus(props.uuid, undefined, request.signal)
+    if (request !== activeRequest)
       return
     const records = result?.records || []
     records.sort((a, b) => dayjs(a.time).valueOf() - dayjs(b.time).valueOf())
@@ -190,14 +204,14 @@ async function fetchRecentData() {
     remoteData.value = records.slice(-maxLength)
   }
   catch (err) {
-    if (reqId !== activeRequestId)
+    if (request !== activeRequest)
       return
     error.value = err instanceof Error ? err.message : '获取数据失败'
     remoteData.value = []
   }
   finally {
-    inFlight = false
-    if (reqId === activeRequestId) {
+    if (request === activeRequest) {
+      activeRequest = undefined
       loading.value = false
       isInitialLoad.value = false
     }
@@ -208,7 +222,8 @@ async function fetchHistoryData() {
   if (!props.uuid)
     return
 
-  const reqId = ++activeRequestId
+  const request = new AbortController()
+  activeRequest = request
   const hours = selectedHours.value || 4
 
   loading.value = true
@@ -222,8 +237,8 @@ async function fetchHistoryData() {
       uuid: props.uuid,
       hours,
       load_type: 'all',
-    })
-    if (reqId !== activeRequestId)
+    }, request.signal)
+    if (request !== activeRequest)
       return
     const records = result?.records?.[props.uuid] || []
 
@@ -235,13 +250,14 @@ async function fetchHistoryData() {
     remoteData.value = records
   }
   catch (err) {
-    if (reqId !== activeRequestId)
+    if (request !== activeRequest)
       return
     error.value = err instanceof Error ? err.message : '获取数据失败'
     remoteData.value = []
   }
   finally {
-    if (reqId === activeRequestId) {
+    if (request === activeRequest) {
+      activeRequest = undefined
       loading.value = false
     }
   }
@@ -871,14 +887,12 @@ watch(isRealtime, (realtime) => {
 
 // 生命周期 ====================
 
-watch(selectedView, () => {
-  isInitialLoad.value = true // 切换视图时重置首次加载状态
-  fetchData()
-})
-
-watch(() => props.uuid, () => {
-  remoteData.value = []
-  isInitialLoad.value = true // 切换节点时重置首次加载状态
+watch([() => props.uuid, selectedView], ([uuid], [previousUuid]) => {
+  cancelRequest()
+  if (uuid !== previousUuid) {
+    remoteData.value = []
+  }
+  isInitialLoad.value = true // 切换节点或视图时重置首次加载状态
   fetchData()
 })
 
@@ -890,6 +904,7 @@ onMounted(() => {
 })
 
 onUnmounted(() => {
+  cancelRequest()
   pauseRealtimeUpdate()
   if (typeof document !== 'undefined') {
     document.removeEventListener('visibilitychange', handleVisibilityChange)
