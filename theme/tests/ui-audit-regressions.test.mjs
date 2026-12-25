@@ -9,7 +9,7 @@ const read = path => readFile(resolve(root, path), 'utf8')
 
 test('visitor card sits in document flow so it cannot cover node rows or footer', async () => {
   const source = await read('src/components/VisitorInfoCard.vue')
-  assert.match(source, /class="pointer-events-none relative mt-3 flex w-full justify-center px-2"/)
+  assert.match(source, /class="pointer-events-none relative mt-3 mb-2 flex w-full justify-center px-2"/)
   assert.equal(source.includes('fixed inset-x-0 bottom-2.5'), false)
 })
 
