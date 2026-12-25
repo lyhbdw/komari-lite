@@ -240,22 +240,6 @@ if [ "$effective_uid" -ne 0 ] && [ "$os_name" = "linux" ]; then
     fi
 fi
 
-echo -e "${WHITE}===========================================${NC}"
-echo -e "${WHITE}    Komari Agent Installation Script     ${NC}"
-echo -e "${WHITE}===========================================${NC}"
-echo ""
-log_config "Installation configuration:"
-log_config "  Service name: ${GREEN}$service_name${NC}"
-log_config "  Service user: ${GREEN}$service_user${NC}"
-log_config "  Install directory: ${GREEN}$target_dir${NC}"
-log_config "  Binary arguments: ${GREEN}configured${NC}"
-if [ -n "$install_version" ]; then
-    log_config "  Specified agent version: ${GREEN}$install_version${NC}"
-else
-    log_config "  Agent version: ${GREEN}Latest${NC}"
-fi
-echo ""
-
 new_service_is_active() {
     case "$init_system" in
         systemd) systemctl is-active --quiet "${service_name}.service" ;;
@@ -376,8 +360,6 @@ rollback_installation() {
 
 
 install_dependencies() {
-    log_step "Checking and installing dependencies..."
-
     local deps="curl"
     local missing_deps=""
     for cmd in $deps; do
@@ -420,8 +402,6 @@ install_dependencies() {
             fi
         done
         log_success "Dependencies installed successfully"
-    else
-        log_success "Dependencies already satisfied"
     fi
 }
 
@@ -448,8 +428,6 @@ case $arch in
         exit 1
         ;;
 esac
-log_info "Detected OS: ${GREEN}$os_name${NC}, Architecture: ${GREEN}$arch${NC}"
-
 file_name="komari-agent-${os_name}-${arch}"
 
 resolve_snapshot_version() {
@@ -482,22 +460,22 @@ if [ -n "$install_version" ]; then
             exit 1
         fi
         version_to_install="$RESOLVED_SNAPSHOT_VERSION"
-        log_success "Latest snapshot version: ${GREEN}$version_to_install${NC}"
     else
-        log_info "Attempting to install specified version: ${GREEN}$install_version${NC}"
         version_to_install="$install_version"
     fi
 else
     version_to_install="latest"
-    log_info "No version specified, installing the latest version."
 fi
+
+log_config "Agent: ${GREEN}${os_name}/${arch} ${version_to_install}${NC}"
+log_config "Install target: ${GREEN}$target_dir${NC}"
+log_config "Service: ${GREEN}$service_name${NC}"
 
 # Auto-derive download_base from agent_endpoint when not specified
 if [ -z "$download_base" ] && [ -n "$agent_endpoint" ]; then
     case "$agent_endpoint" in
         https://*|http://*)
             download_base="${agent_endpoint%/}/download/agent/${version_to_install}"
-            log_info "Using controller download base: ${CYAN}$download_base${NC}"
             ;;
     esac
 fi
@@ -529,7 +507,6 @@ else
     checksum_url_fallback=""
 fi
 
-log_step "Creating installation directory: ${GREEN}$target_dir${NC}"
 mkdir -p "$target_dir"
 if [ "$effective_uid" -eq 0 ] && [ "$service_user" != "root" ]; then
     chown "$service_user" "$target_dir"
@@ -566,21 +543,19 @@ if [ -n "$local_binary" ]; then
         log_error "--local-binary requires --sha256"
         exit 1
     fi
-    log_info "Using caller-provided local binary"
     if ! cp -- "$local_binary" "$download_tmp" || [ ! -s "$download_tmp" ]; then
         log_error "Could not stage the local binary"
         exit 1
     fi
 else
-    log_step "Downloading $file_name ..."
-    log_info "URL: ${CYAN}$download_url${NC}"
+    log_step "Downloading verified $file_name ..."
     download_ok=false
-    if curl --fail --location --proto '=https' --proto-redir '=https' --tlsv1.2 --connect-timeout 10 --max-time 30 --speed-limit 51200 --speed-time 8 \
+    if curl --fail --location --silent --show-error --proto '=https' --proto-redir '=https' --tlsv1.2 --connect-timeout 10 --max-time 30 --speed-limit 51200 --speed-time 8 \
         -o "$download_tmp" "$download_url" && [ -s "$download_tmp" ]; then
         download_ok=true
     elif [ -n "${download_url_fallback:-}" ]; then
-        log_info "Retrying with fallback URL: ${CYAN}$download_url_fallback${NC}"
-        if curl --fail --location --proto '=https' --proto-redir '=https' --tlsv1.2 --connect-timeout 10 --max-time 30 --speed-limit 51200 --speed-time 8 \
+        log_info "Retrying download using fallback source..."
+        if curl --fail --location --silent --show-error --proto '=https' --proto-redir '=https' --tlsv1.2 --connect-timeout 10 --max-time 30 --speed-limit 51200 --speed-time 8 \
             -o "$download_tmp" "$download_url_fallback" && [ -s "$download_tmp" ]; then
             download_ok=true
             download_url="$download_url_fallback"
@@ -594,7 +569,7 @@ else
             [ "$version_to_install" = "latest" ] && mirror_path="latest/download"
             mirror_url="${mirror}/https://github.com/lyhbdw/komari-lite/releases/${mirror_path}/${file_name}"
             log_info "Trying mirror: ${CYAN}$mirror_url${NC}"
-            if curl --fail --location --proto '=https' --proto-redir '=https' --tlsv1.2 --connect-timeout 10 --max-time 30 --speed-limit 51200 --speed-time 8 \
+            if curl --fail --location --silent --show-error --proto '=https' --proto-redir '=https' --tlsv1.2 --connect-timeout 10 --max-time 30 --speed-limit 51200 --speed-time 8 \
                 -o "$download_tmp" "$mirror_url" && [ -s "$download_tmp" ]; then
                 download_ok=true
                 download_url="$mirror_url"
@@ -611,9 +586,9 @@ fi
 
 if [ -z "$sha256_expected" ]; then
     checksum_tmp=$(mktemp "${target_dir}/.agent-checksum.XXXXXX")
-    if ! curl --fail --location --proto '=https' --proto-redir '=https' --tlsv1.2 --connect-timeout 10 --max-time 30 \
+    if ! curl --fail --location --silent --show-error --proto '=https' --proto-redir '=https' --tlsv1.2 --connect-timeout 10 --max-time 30 \
         -o "$checksum_tmp" "$checksum_url" || [ ! -s "$checksum_tmp" ]; then
-        if [ -n "${checksum_url_fallback:-}" ] && curl --fail --location --proto '=https' --proto-redir '=https' --tlsv1.2 --connect-timeout 10 --max-time 30 \
+        if [ -n "${checksum_url_fallback:-}" ] && curl --fail --location --silent --show-error --proto '=https' --proto-redir '=https' --tlsv1.2 --connect-timeout 10 --max-time 30 \
             -o "$checksum_tmp" "$checksum_url_fallback" && [ -s "$checksum_tmp" ]; then
             :
         else
@@ -649,11 +624,11 @@ if [ "$(printf '%s' "$sha256_actual" | tr '[:upper:]' '[:lower:]')" != "$(printf
         fi
         m_chk="${m_bin}.sha256"
         m_chk_tmp=$(mktemp "${target_dir}/.agent-checksum.XXXXXX")
-        if curl --fail --location --proto '=https' --proto-redir '=https' --tlsv1.2 --connect-timeout 10 --max-time 30 \
+        if curl --fail --location --silent --show-error --proto '=https' --proto-redir '=https' --tlsv1.2 --connect-timeout 10 --max-time 30 \
             -o "$m_chk_tmp" "$m_chk" && [ -s "$m_chk_tmp" ]; then
             m_exp=$(awk 'NF {print $1; exit}' "$m_chk_tmp")
             rm -f "$m_chk_tmp"
-            if curl --fail --location --proto '=https' --proto-redir '=https' --tlsv1.2 --connect-timeout 10 --max-time 30 \
+            if curl --fail --location --silent --show-error --proto '=https' --proto-redir '=https' --tlsv1.2 --connect-timeout 10 --max-time 30 \
                 -o "$download_tmp" "$m_bin" && [ -s "$download_tmp" ]; then
                 m_act=$(sha256sum "$download_tmp" | awk '{print $1}')
                 if [ "$(printf '%s' "$m_act" | tr '[:upper:]' '[:lower:]')" = "$(printf '%s' "$m_exp" | tr '[:upper:]' '[:lower:]')" ]; then
@@ -780,7 +755,6 @@ init_system=$(detect_init_system)
 if [ "$user_service" = true ]; then
     init_system="systemd-user"
 fi
-log_info "Detected init system: ${GREEN}$init_system${NC}"
 case "$init_system" in
     systemd) service_file="${systemd_dir}/${service_name}.service" ;;
     systemd-user) service_file="${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user/${service_name}.service" ;;
@@ -839,10 +813,7 @@ chmod 0700 "$runner_file"
 if [ "$effective_uid" -eq 0 ] && [ "$service_user" != "root" ]; then
     chown "$service_user" "$credential_file" "$runner_file"
 fi
-log_success "Komari-agent installed to ${GREEN}$komari_agent_path${NC}"
-
-# Detect init system and configure service
-log_step "Configuring system service..."
+# Configure the detected service manager.
 
 
 
@@ -868,7 +839,6 @@ if [ "$init_system" = "nixos" ]; then
     log_warning "Service not started automatically on NixOS. Please rebuild your configuration."
 elif [ "$init_system" = "openrc" ]; then
     # OpenRC service configuration
-    log_info "Using OpenRC for service management"
     service_file="${init_dir}/${service_name}"
     cat > "$service_file" << EOF
 #!/sbin/openrc-run
@@ -893,9 +863,7 @@ EOF
     rc-update add ${service_name} default
     start_managed_service
     wait_service_active
-    log_success "OpenRC service configured and started"
 elif [ "$init_system" = "systemd-user" ]; then
-    log_info "Using systemd user service management"
     service_dir="${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user"
     service_file="${service_dir}/${service_name}.service"
     mkdir -p "$service_dir"
@@ -922,10 +890,7 @@ EOF
     systemctl --user enable "${service_name}.service"
     start_managed_service
     wait_service_active
-    log_success "Systemd user service configured and started"
 elif [ "$init_system" = "systemd" ]; then
-    # Systemd service configuration
-    log_info "Using systemd for service management"
     service_file="${systemd_dir}/${service_name}.service"
     cat > "$service_file" << EOF
 [Unit]
@@ -954,10 +919,7 @@ EOF
     systemctl enable ${service_name}.service
     start_managed_service
     wait_service_active
-    log_success "Systemd service configured and started"
 elif [ "$init_system" = "procd" ]; then
-    # procd service configuration (OpenWrt)
-    log_info "Using procd for service management"
     service_file="${init_dir}/${service_name}"
     cat > "$service_file" << EOF
 #!/bin/sh ${rc_common}
@@ -994,10 +956,7 @@ EOF
     "$service_file" enable
     start_managed_service
     wait_service_active
-    log_success "procd service configured and started"
 elif [ "$init_system" = "upstart" ]; then
-    # Upstart service configuration
-    log_info "Using upstart for service management"
     service_file="${upstart_dir}/${service_name}.conf"
     cat > "$service_file" << EOF
 # KOMARI Agent
@@ -1028,7 +987,6 @@ EOF
     initctl reload-configuration
     start_managed_service
     wait_service_active
-    log_success "Upstart service configured and started"
 else
     log_error "Unsupported or unknown init system detected: $init_system"
     log_error "Supported init systems: systemd, openrc, procd, upstart"
@@ -1037,14 +995,10 @@ fi
 
 transaction_active=false
 
-echo ""
 if [ "$init_system" = nixos ]; then
     log_success "Komari-agent binary installed!"
     log_warning "NixOS requires declarative service configuration."
     log_info "Please add the service configuration to your NixOS config and rebuild."
 else
-    log_success "Komari-agent installation completed!"
+    log_success "Installation completed; service $service_name is active"
 fi
-log_config "Service: ${GREEN}$service_name${NC}"
-log_config "Arguments: ${GREEN}configured${NC}"
-echo -e "${WHITE}===========================================${NC}"
