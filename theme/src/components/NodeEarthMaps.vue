@@ -269,14 +269,16 @@ onMounted(() => {
       <div
         v-if="totalServers > 0"
         class="absolute top-0 right-0 z-2 text-[10px] text-muted-foreground pointer-events-none flex gap-2 items-center backdrop-blur-lg bg-background/60 rounded px-2 py-0.5"
+        :title="`在线 ${onlineServers} · 离线 ${offlineServers} · 共 ${totalServers} 台节点`"
+        :aria-label="`在线 ${onlineServers} 台，离线 ${offlineServers} 台`"
       >
         <div v-if="onlineServers > 0" class="flex items-center gap-1">
           <span class="inline-block size-1.5 rounded-full bg-green-600 animate-pulse" />
-          <span class="text-green-600">{{ onlineServers }}</span>
+          <span class="text-green-600">在线 {{ onlineServers }}</span>
         </div>
         <div v-if="offlineServers > 0" class="flex items-center gap-1">
           <span class="inline-block size-1.5 rounded-full bg-yellow-600 animate-pulse" />
-          <span class="text-yellow-600">{{ offlineServers }}</span>
+          <span class="text-yellow-600">离线 {{ offlineServers }}</span>
         </div>
       </div>
 

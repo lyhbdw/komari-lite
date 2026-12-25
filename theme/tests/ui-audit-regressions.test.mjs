@@ -60,3 +60,27 @@ test('empty load and ping states name the active range and offer a refresh actio
   assert.match(ping, /竖虚线表示该线路出现丢包的时间点/)
   assert.match(ping, /scale: true/)
 })
+
+test('follow-up: ping legend checkboxes, labelled availability pills, explicit up/down and day spacing', async () => {
+  const ping = await read('src/components/PingChart.vue')
+  assert.ok(ping.includes('aria-pressed'))
+  assert.ok(ping.includes('tabler:check'))
+  assert.ok(ping.includes('opacity-60'))
+
+  const globe = await read('src/components/NodeEarthGlobe.vue')
+  const maps = await read('src/components/NodeEarthMaps.vue')
+  for (const source of [globe, maps]) {
+    assert.ok(source.includes('在线 {{ onlineServers }}'))
+    assert.ok(source.includes('离线 {{ offlineServers }}'))
+  }
+  assert.ok(globe.includes('共 ${totalServers} 台节点'))
+
+  const detail = await read('src/views/InstanceDetail.vue')
+  assert.ok(detail.includes('<span class="text-[10px] text-muted-foreground/80">上行</span>'))
+  assert.ok(detail.includes('<span class="text-[10px] text-muted-foreground/80">下行</span>'))
+  assert.ok(detail.includes('已用'))
+
+  const card = await read('src/components/NodeCard.vue')
+  assert.ok(card.includes("isZh ? `${billingCycle} 天` : `${billingCycle}d`"))
+  assert.ok(card.includes("isZh ? `${days} 天` : `${days}d`"))
+})

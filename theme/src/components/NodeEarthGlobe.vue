@@ -458,7 +458,7 @@ function formatRate(bytesPerSec: number): string {
         class="absolute -top-7.5 left-0 z-10 pointer-events-none rounded transition-[opacity,filter] duration-500"
       >
         <img
-          :src="`/assets/flags/${cluster.code}.svg`" :alt="cluster.code"
+          :src="`/assets/flags/${cluster.code}.svg`" :alt="`${cluster.code} 节点区域`"
           class="size-4 block absolute -bottom-2 -left-2 z-10"
         >
         <div class="relative z-1 bg-card/95 dark:bg-card/90 border border-border/80 shadow-xs rounded py-0.5 px-1.5 text-xs zoom-80 items-start justify-center text-nowrap backdrop-blur-md">
@@ -475,14 +475,16 @@ function formatRate(bytesPerSec: number): string {
     <div
       v-if="totalServers > 0"
       class="absolute top-6 md:top-12 left-0 z-10 text-[10px] text-muted-foreground font-medium pointer-events-none flex gap-2 items-center backdrop-blur-md bg-card/90 border border-border/70 rounded px-2 py-0.5 shadow-xs"
+      :title="`在线 ${onlineServers} · 离线 ${offlineServers} · 共 ${totalServers} 台节点`"
+      :aria-label="`在线 ${onlineServers} 台，离线 ${offlineServers} 台`"
     >
       <div v-if="onlineServers > 0" class="flex items-center gap-1">
         <span class="inline-block size-1.5 rounded-full bg-green-600 animate-pulse" />
-        <span class="text-green-600">{{ onlineServers }}</span>
+        <span class="text-green-600">在线 {{ onlineServers }}</span>
       </div>
       <div v-if="offlineServers > 0" class="flex items-center gap-1">
         <span class="inline-block size-1.5 rounded-full bg-yellow-600 animate-pulse" />
-        <span class="text-yellow-600">{{ offlineServers }}</span>
+        <span class="text-yellow-600">离线 {{ offlineServers }}</span>
       </div>
     </div>
   </div>
