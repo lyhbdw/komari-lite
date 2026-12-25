@@ -7,21 +7,17 @@ import test from 'node:test'
 const root = resolve(dirname(new URL(import.meta.url).pathname), '..')
 const read = path => readFile(resolve(root, path), 'utf8')
 
-test('visitor card sits in document flow so it cannot cover node rows or footer', async () => {
+test('visitor card stays fixed at the bottom as the operator requested', async () => {
   const source = await read('src/components/VisitorInfoCard.vue')
-  assert.match(source, /class="pointer-events-none relative mt-3 mb-2 flex w-full justify-center px-2"/)
-  assert.equal(source.includes('fixed inset-x-0 bottom-2.5'), false)
+  assert.ok(source.includes('class="pointer-events-none fixed inset-x-0 bottom-2.5 z-30 flex justify-center px-2"'))
 })
 
-test('footer no longer reserves overlay padding and back-to-top floats only on wide screens', async () => {
+test('footer reserves overlay padding and back-to-top floats at every width', async () => {
   const footer = await read('src/components/Footer.vue')
-  assert.equal(footer.includes('pb-32'), false)
-  assert.match(footer, /'lg:mt-0': appStore\.visitorInfoCardEnabled/)
+  assert.match(footer, /'pb-32 md:pb-20 md:mt-0': appStore\.visitorInfoCardEnabled/)
 
   const backTop = await read('src/components/ui/back-top/BackTop.vue')
-  assert.match(backTop, /relative mx-auto mt-4/)
-  assert.match(backTop, /2xl:fixed 2xl:bottom-8 2xl:right-8/)
-  assert.equal(backTop.includes('class="fixed bottom-8 right-8'), false)
+  assert.ok(backTop.includes('class="fixed bottom-8 right-8 z-[9999] size-10'))
 })
 
 test('list header uses sortable buttons with columnheader semantics and aria-sort', async () => {
