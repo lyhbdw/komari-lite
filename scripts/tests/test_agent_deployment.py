@@ -60,6 +60,7 @@ class DeploymentHTTPTests(unittest.TestCase):
                     self.files[base + '.sha256'] = (digest + '  ' + asset + '\n').encode()
                     self.files[base + '.sig.json'] = manifest
         self.latest_cache = 'no-store'
+        self.cloudflare = False
         fixture = self
 
         class Handler(BaseHTTPRequestHandler):
@@ -70,7 +71,12 @@ class DeploymentHTTPTests(unittest.TestCase):
                 data = fixture.files.get(self.path)
                 self.send_response(200 if data is not None else 404)
                 for header in ('Cache-Control', 'CDN-Cache-Control', 'Cloudflare-CDN-Cache-Control'):
+                    if fixture.cloudflare and header == 'Cloudflare-CDN-Cache-Control':
+                        continue  # Cloudflare consumes this header at the edge
                     self.send_header(header, fixture.latest_cache if '/latest/' in self.path else 'public, max-age=31536000, immutable')
+                if fixture.cloudflare:
+                    self.send_header('Server', 'cloudflare')
+                    self.send_header('cf-ray', 'fixture')
                 self.end_headers()
                 if data is not None:
                     self.wfile.write(data)
@@ -150,6 +156,26 @@ class DeploymentHTTPTests(unittest.TestCase):
         result = self.run_check()
         self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
         self.assertIn('cache', result.stdout)
+
+    def test_cloudflare_edge_without_origin_only_header_passes(self):
+        self.cloudflare = True
+        result = self.run_check()
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        report = json.loads(result.stdout)
+        self.assertEqual(report['failed'], 0)
+
+    def test_non_cloudflare_origin_missing_header_still_fails(self):
+        headers = {'Cache-Control': 'no-store', 'CDN-Cache-Control': 'no-store'}
+        with self.assertRaises(ValueError) as caught:
+            self.checker().check_mutable_cache(headers)
+        self.assertIn('Cloudflare-CDN-Cache-Control', str(caught.exception))
+
+    def checker(self):
+        spec = importlib.util.spec_from_file_location('agent_deployment_checker', CHECKER)
+        assert spec is not None and spec.loader is not None
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        return module
 
     def test_missing_architecture_fails(self):
         del self.files['/download/agent/latest/komari-agent-linux-arm64']

@@ -60,9 +60,22 @@ def is_loopback_http(url):
 
 
 def check_mutable_cache(headers):
+    # Cloudflare consumes Cloudflare-CDN-Cache-Control at the edge and never
+    # forwards it downstream, so behind Cloudflare a client can only see the
+    # other two headers. Tolerate its absence only when the response actually
+    # came through a Cloudflare edge; every other origin must still send it.
     lower = {key.lower(): value.lower() for key, value in headers.items()}
+    via_cloudflare = 'cf-ray' in lower or 'cloudflare' in lower.get('server', '')
+    require('no-store' in lower.get('cache-control', ''),
+            'latest cache policy must be no-store: Cache-Control')
     for name in CACHE_HEADERS:
-        value = lower.get(name.lower(), '')
+        if name == 'Cache-Control':
+            continue
+        value = lower.get(name.lower())
+        if value is None:
+            if name == 'Cloudflare-CDN-Cache-Control' and via_cloudflare:
+                continue
+            raise ValueError('latest cache policy must be no-store: ' + name)
         directives = {part.strip() for part in value.split(',')}
         require('no-store' in directives and 'immutable' not in directives,
                 'latest cache policy must be no-store: ' + name)
