@@ -42,7 +42,7 @@ func TestDefaultTrustVerifiesStaticSignedVector(t *testing.T) {
 		Asset:     "komari-agent-linux-amd64",
 		SHA256:    "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
 		KeyID:     defaultTrustedReleaseKeyID,
-		Signature: "Vu258DnHbIgrAzxBUaN+sLns5o54fcnioxiQEwamG8kz6P2l3O+ZRACgHPYNqb7dq+HMixea4EfA1if3ZRIFDg==",
+		Signature: "/ZE/Ig/eWdnx2bbesk4jzZMkgk/5Rc6dv78jZdWmVW+UAxlUtjcOlcGXN4x/4izagaroswK+mF9Xkrz5S+jdBQ==",
 	}
 	if err := m.Verify(defaultTrustedReleasePublicKey, defaultTrustedReleaseKeyID, m.Version, m.Asset); err != nil {
 		t.Fatalf("built-in public key failed to verify authentic static vector: %v", err)

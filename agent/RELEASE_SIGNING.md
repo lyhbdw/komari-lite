@@ -31,8 +31,8 @@ The trusted **public** key ships as a source default in
 
 ```go
 const (
-	defaultTrustedReleasePublicKey = "bDyG4MO5R8KC4fLlC/e2od6O/M9LIvCKi170fDqwtJg="
-	defaultTrustedReleaseKeyID     = "komari-release-2026-10"
+	defaultTrustedReleasePublicKey = "TuVRp+SxZ5oCVaxSBNx+NhP6rE3igfYFEz4orQP8cRc="
+	defaultTrustedReleaseKeyID     = "komari-operator-2026-12"
 )
 ```
 
@@ -73,7 +73,7 @@ GOMAXPROCS=2 go run -p 1 ./cmd/release-sign \
   -private-key /secure/offline/release-key.pem \
   -input komari-agent-linux-amd64 \
   -out komari-agent-linux-amd64.bin.sig.json \
-  -version 1.1.8 -asset komari-agent-linux-amd64 -key-id "komari-release-2026-10"
+  -version 1.1.12 -asset komari-agent-linux-amd64 -key-id "komari-operator-2026-12"
 ```
 
 Output must not already exist; the tool cannot overwrite its key or input, and
