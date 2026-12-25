@@ -9,7 +9,7 @@ import {
 import { getSharedRpc } from '@/utils/rpc'
 import { telemetryEpoch } from '@/utils/telemetryScope'
 
-interface NodePingHistoryPoint {
+export interface NodePingHistoryPoint {
   time: string
   latency: number | null
   loss: number | null
@@ -501,6 +501,27 @@ export function useNodePingStats(
   )
 
   const perTaskStats = computed<NodePingPerTaskStat[]>(() => stats.value.perTaskStats)
+  const perTaskHistory = computed(() => {
+    const { uuid: nodeUuid, hours, enabled } = resolved.value
+    if (!enabled || !nodeUuid.trim())
+      return new Map<number, NodePingHistoryPoint[]>()
+
+    const state = getSharedPingRecordsEntry(hours).data.value
+    if (!state)
+      return new Map<number, NodePingHistoryPoint[]>()
+
+    const taskRecords = new Map<number, PingRecord[]>()
+    for (const record of state.recordsByClient.get(nodeUuid) ?? []) {
+      const taskId = record.task_id
+      const records = taskRecords.get(taskId) ?? []
+      records.push(record)
+      taskRecords.set(taskId, records)
+    }
+
+    return new Map(
+      Array.from(taskRecords, ([taskId, records]) => [taskId, buildPingHistory(records)]),
+    )
+  })
 
   return {
     stats,
@@ -512,5 +533,6 @@ export function useNodePingStats(
     avgVolatility: computed(() => stats.value.avgVolatility),
     hasData: computed(() => stats.value.hasData),
     perTaskStats,
+    perTaskHistory,
   }
 }
