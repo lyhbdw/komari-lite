@@ -163,7 +163,7 @@ export default function Sessions() {
               <TableHead className="font-mono">Latest IP</TableHead>
               <TableHead>{t("sessions.expires_at")}</TableHead>
               <TableHead>{t("sessions.last_login")}</TableHead>
-              <TableHead className="text-right pr-4">{t("sessions.actions")}</TableHead>
+              <TableHead className="text-right pr-4 sticky right-0 z-20 bg-muted/40">{t("sessions.actions")}</TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
@@ -316,7 +316,7 @@ export default function Sessions() {
                     {new Date(s.latest_online).toLocaleString()}{" "}
                     ({formatDuration((Date.now() - new Date(s.latest_online).getTime()), t)})
                   </TableCell>
-                  <TableCell>
+                  <TableCell className="sticky right-0 z-10 bg-card">
                     <Dialog.Root>
                       {!isCurrent && (
                         <Dialog.Trigger asChild>

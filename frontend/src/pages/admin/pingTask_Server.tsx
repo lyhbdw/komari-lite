@@ -40,7 +40,7 @@ export const ServerView = ({ pingTasks }: { pingTasks: PingTask[] }) => {
           <TableRow className="bg-muted/40 border-b border-border/80 text-[11px] text-muted-foreground">
             <TableHead className="w-56">{t("common.server", "服务器节点")}</TableHead>
             <TableHead>{t("ping.task", "启用的探测任务")}</TableHead>
-            <TableHead className="w-24 text-right pr-4">{t("common.action", "管理")}</TableHead>
+            <TableHead className="w-24 text-right pr-4 sticky right-0 z-20 bg-muted/40">{t("common.action", "管理")}</TableHead>
           </TableRow>
         </TableHeader>
         <TableBody>
@@ -191,7 +191,7 @@ const ServerRow: React.FC<{
           )}
         </div>
       </TableCell>
-      <TableCell className="text-right pr-4 py-3">
+      <TableCell className="text-right pr-4 py-3 sticky right-0 z-10 bg-card">
         <Dialog.Root open={open} onOpenChange={setOpen}>
           <Dialog.Trigger asChild>
             <button

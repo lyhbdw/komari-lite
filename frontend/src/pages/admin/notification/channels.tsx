@@ -179,6 +179,7 @@ const NotificationSettings = () => {
               {settings.notification_enabled ? "已开启" : "已停用"}
             </span>
             <Switch
+              aria-label={t("settings.notification.enable", "开启通知推送")}
               checked={settings.notification_enabled}
               onCheckedChange={async (checked) => {
                 await updateSettingsWithToast({ notification_enabled: checked }, t);

@@ -259,9 +259,9 @@ const InnerLayout = () => {
           >
             <div>
               <div className="flex items-center justify-between gap-2">
-                <span className="text-xs font-medium text-foreground block">
+                <label htmlFor="admin-username-input" className="text-xs font-medium text-foreground block">
                   {t("account.change_username_title", "登录用户名")}
-                </span>
+                </label>
                 <span className="px-1.5 py-0.2 text-[10px] font-mono rounded bg-muted text-muted-foreground border border-border">
                   UID #{account?.uuid ? account.uuid.slice(0, 8) : "-"}
                 </span>
@@ -368,12 +368,12 @@ const InnerLayout = () => {
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
                   placeholder="至少 8 位，含大小写字母与数字"
-                  className="w-full h-8 pl-2.5 pr-8 text-xs rounded-md border border-border bg-background text-foreground outline-none focus:border-foreground/50 shadow-2xs font-mono"
+                  className="w-full h-8 pl-2.5 pr-12 text-xs rounded-md border border-border bg-background text-foreground outline-none focus:border-foreground/50 shadow-2xs font-mono"
                 />
                 <button
                   type="button"
                   onClick={() => setShowPassword(!showPassword)}
-                  className="absolute right-2 top-2 text-muted-foreground hover:text-foreground transition-colors cursor-pointer"
+                  className="absolute right-0 top-1/2 -translate-y-1/2 size-10 inline-flex items-center justify-center text-muted-foreground hover:text-foreground transition-colors cursor-pointer"
                   title={showPassword ? "隐藏密码" : "显示明文"}
                 >
                   {showPassword ? <EyeOff size={13} /> : <Eye size={13} />}
@@ -393,12 +393,12 @@ const InnerLayout = () => {
                   value={passwordRepeat}
                   onChange={(e) => setPasswordRepeat(e.target.value)}
                   placeholder="再次输入新密码"
-                  className="w-full h-8 pl-2.5 pr-8 text-xs rounded-md border border-border bg-background text-foreground outline-none focus:border-foreground/50 shadow-2xs font-mono"
+                  className="w-full h-8 pl-2.5 pr-12 text-xs rounded-md border border-border bg-background text-foreground outline-none focus:border-foreground/50 shadow-2xs font-mono"
                 />
                 <button
                   type="button"
                   onClick={() => setShowPasswordRepeat(!showPasswordRepeat)}
-                  className="absolute right-2 top-2 text-muted-foreground hover:text-foreground transition-colors cursor-pointer"
+                  className="absolute right-0 top-1/2 -translate-y-1/2 size-10 inline-flex items-center justify-center text-muted-foreground hover:text-foreground transition-colors cursor-pointer"
                   title={showPasswordRepeat ? "隐藏密码" : "显示明文"}
                 >
                   {showPasswordRepeat ? <EyeOff size={13} /> : <Eye size={13} />}

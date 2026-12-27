@@ -62,7 +62,7 @@ const ProviderFieldItem: React.FC<ProviderFieldItemProps> = ({
               <button
                 type="button"
                 onClick={() => setShowSecret(!showSecret)}
-                className="text-muted-foreground hover:text-foreground p-0.5 rounded transition-colors cursor-pointer"
+                className="size-10 inline-flex items-center justify-center text-muted-foreground hover:text-foreground rounded transition-colors cursor-pointer"
                 title={showSecret ? "隐藏敏感内容" : "显示明文内容"}
               >
                 {showSecret ? <EyeOff size={13} /> : <Eye size={13} />}
