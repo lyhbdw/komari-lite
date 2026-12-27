@@ -185,7 +185,7 @@ export default function SiteSettings() {
             <span className="text-xs text-muted-foreground">
               {ssrfEnabled ? "已启用" : "已停用"}
             </span>
-            <Switch checked={ssrfEnabled} onCheckedChange={setSsrfEnabled} />
+            <Switch aria-label={t("settings.site.ssrf_protection_enabled", "局域网请求拦截（SSRF 防护）")} checked={ssrfEnabled} onCheckedChange={setSsrfEnabled} />
           </div>
         </div>
 

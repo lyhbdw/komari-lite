@@ -1,18 +1,62 @@
 import * as React from "react";
+import { useTranslation } from "react-i18next";
+import { ArrowLeftRight } from "lucide-react";
 
 import { cn } from "@/lib/utils";
 
 function Table({ className, ...props }: React.ComponentProps<"table">) {
+  const containerRef = React.useRef<HTMLDivElement>(null);
+  const [isOverflowing, setIsOverflowing] = React.useState(false);
+  const { t } = useTranslation();
+  const scrollHint = t("common.table_scroll_hint", "左右滑动查看更多列");
+
+  React.useEffect(() => {
+    const container = containerRef.current;
+    if (!container) return;
+
+    const measureOverflow = () => {
+      setIsOverflowing(container.scrollWidth > container.clientWidth + 1);
+    };
+    measureOverflow();
+
+    if (typeof ResizeObserver === "undefined") {
+      window.addEventListener("resize", measureOverflow);
+      return () => window.removeEventListener("resize", measureOverflow);
+    }
+
+    const observer = new ResizeObserver(measureOverflow);
+    observer.observe(container);
+    const table = container.querySelector("table");
+    if (table) observer.observe(table);
+    return () => observer.disconnect();
+  }, []);
+
   return (
-    <div
-      data-slot="table-container"
-      className="relative w-full overflow-x-auto"
-    >
-      <table
-        data-slot="table"
-        className={cn("km-ui-table w-full caption-bottom text-sm border-collapse", className)}
-        {...props}
-      />
+    <div className="w-full">
+      <div
+        ref={containerRef}
+        data-slot="table-container"
+        data-overflowing={isOverflowing}
+        role={isOverflowing ? "region" : undefined}
+        aria-label={isOverflowing ? scrollHint : undefined}
+        tabIndex={isOverflowing ? 0 : undefined}
+        className="relative w-full overflow-x-auto focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+      >
+        <table
+          data-slot="table"
+          className={cn("km-ui-table w-full caption-bottom text-sm border-collapse", className)}
+          {...props}
+        />
+      </div>
+      {isOverflowing && (
+        <p
+          aria-hidden="true"
+          className="flex items-center justify-end gap-1 px-2 pt-1 text-[11px] text-muted-foreground"
+        >
+          <ArrowLeftRight size={12} />
+          <span>{scrollHint}</span>
+        </p>
+      )}
     </div>
   );
 }

@@ -71,6 +71,7 @@ const ServerRow = ({
             <GripVertical size={13} />
           </div>
           <Checkbox
+            aria-label={t("admin.nodeTable.selectNode", `选择节点 ${node.name}`)}
             checked={selectedNodes.includes(node.uuid)}
             onCheckedChange={(checked) => handleSelectNode(node.uuid, !!checked)}
           />
@@ -125,7 +126,7 @@ const ServerRow = ({
           tags={node.tags || ""}
         />
       </TableCell>
-      <TableCell className="w-44 px-2 text-center whitespace-nowrap">
+      <TableCell className="w-44 px-2 text-center whitespace-nowrap sticky right-0 z-10 bg-card">
         <ActionButtons
           node={node}
           settings={settings}
@@ -267,6 +268,7 @@ const NodeTable = ({
             <TableRow className="bg-muted/40 border-b border-border/80 text-[11px]">
               <TableHead className="w-12 pl-2.5 pr-1 text-center">
                 <Checkbox
+                  aria-label={t("admin.nodeTable.selectAll", "全选节点")}
                   checked={
                     selectedNodes.length === localNodes.length &&
                     localNodes.length > 0
@@ -310,26 +312,34 @@ const NodeTable = ({
                   {renderSortIcon("billing")}
                 </span>
               </TableHead>
-              <TableHead className="w-44 px-2 text-center">
+              <TableHead className="w-44 px-2 text-center sticky right-0 z-20 bg-muted/40">
                 {t("common.actions", "操作")}
               </TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
-            <SortableContext
-              items={localNodes.map((node) => node.uuid)}
-              strategy={verticalListSortingStrategy}
-            >
-              {localNodes.map((node) => (
-                <ServerRow
-                  key={node.uuid}
-                  node={node}
-                  selectedNodes={selectedNodes}
-                  handleSelectNode={handleSelectNode}
-                  settings={settings}
-                />
-              ))}
-            </SortableContext>
+            {localNodes.length === 0 ? (
+              <TableRow>
+                <TableCell colSpan={6} className="h-24 text-center text-xs text-muted-foreground">
+                  {t("admin.nodeTable.filteredEmpty", "当前筛选条件下没有节点")}
+                </TableCell>
+              </TableRow>
+            ) : (
+              <SortableContext
+                items={localNodes.map((node) => node.uuid)}
+                strategy={verticalListSortingStrategy}
+              >
+                {localNodes.map((node) => (
+                  <ServerRow
+                    key={node.uuid}
+                    node={node}
+                    selectedNodes={selectedNodes}
+                    handleSelectNode={handleSelectNode}
+                    settings={settings}
+                  />
+                ))}
+              </SortableContext>
+            )}
           </TableBody>
         </Table>
       </DndContext>

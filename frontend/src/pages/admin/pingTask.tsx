@@ -61,6 +61,7 @@ const InnerLayout = () => {
         <div className="inline-flex p-1 rounded-lg bg-muted/60 border border-border/60">
           <button
             type="button"
+            aria-pressed={activeTab === "task"}
             onClick={() => setActiveTab("task")}
             className={`flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-medium transition-all cursor-pointer ${
               activeTab === "task"
@@ -73,6 +74,7 @@ const InnerLayout = () => {
           </button>
           <button
             type="button"
+            aria-pressed={activeTab === "server"}
             onClick={() => setActiveTab("server")}
             className={`flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-medium transition-all cursor-pointer ${
               activeTab === "server"

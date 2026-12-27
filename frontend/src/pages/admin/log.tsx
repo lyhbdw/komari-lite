@@ -221,7 +221,7 @@ const LogPage = () => {
             variant="outline"
             disabled={page === 1}
             onClick={() => setPage((p) => Math.max(1, p - 1))}
-            className="cursor-pointer size-7 p-0 flex items-center justify-center disabled:opacity-40"
+            className="cursor-pointer size-10 p-0 flex items-center justify-center disabled:opacity-40"
             title="上一页"
           >
             <ChevronLeft size={14} />
@@ -234,7 +234,7 @@ const LogPage = () => {
                 size="sm"
                 variant={p === page ? "default" : "outline"}
                 onClick={() => setPage(p)}
-                className="cursor-pointer min-w-7 h-7 text-xs font-mono p-0"
+                className="cursor-pointer min-w-10 h-10 text-xs font-mono p-0"
               >
                 {p}
               </Button>
@@ -250,7 +250,7 @@ const LogPage = () => {
             variant="outline"
             disabled={page === totalPages || total === 0}
             onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
-            className="cursor-pointer size-7 p-0 flex items-center justify-center disabled:opacity-40"
+            className="cursor-pointer size-10 p-0 flex items-center justify-center disabled:opacity-40"
             title="下一页"
           >
             <ChevronRight size={14} />

@@ -160,7 +160,7 @@ export const TaskView = ({ pingTasks }: { pingTasks: PingTask[] }) => {
             <TableHead className="w-20 text-center">{t("ping.col_type", "协议")}</TableHead>
             <TableHead className="w-24 font-mono">{t("ping.col_interval", "探测间隔")}</TableHead>
             <TableHead>{t("ping.col_server", "执行节点")}</TableHead>
-            <TableHead className="w-24 text-right pr-4">{t("ping.col_action", "操作")}</TableHead>
+            <TableHead className="w-24 text-right pr-4 sticky right-0 z-20 bg-muted/40">{t("ping.col_action", "操作")}</TableHead>
           </TableRow>
         </TableHeader>
         <DndContext
@@ -342,7 +342,7 @@ const Row = ({
           >
             <button
               type="button"
-              className="p-1 rounded hover:bg-muted text-muted-foreground hover:text-foreground transition-colors cursor-pointer"
+              className="size-10 rounded-md border border-border/60 hover:bg-muted text-muted-foreground hover:text-foreground inline-flex items-center justify-center transition-colors cursor-pointer shadow-2xs"
               title="调整执行节点"
             >
               <Settings2 size={13} />
@@ -350,14 +350,14 @@ const Row = ({
           </NodeSelectorDialog>
         </div>
       </TableCell>
-      <TableCell className="text-right pr-4">
+      <TableCell className="text-right pr-4 sticky right-0 z-10 bg-card">
         <div className="flex items-center justify-end gap-1">
           {/* 编辑按钮 */}
           <Dialog.Root open={editOpen} onOpenChange={setEditOpen}>
             <Dialog.Trigger asChild>
               <button
                 type="button"
-                className="size-7 rounded-md border border-border/60 hover:bg-muted text-muted-foreground hover:text-foreground inline-flex items-center justify-center transition-colors cursor-pointer shadow-2xs"
+                className="size-10 rounded-md border border-border/60 hover:bg-muted text-muted-foreground hover:text-foreground inline-flex items-center justify-center transition-colors cursor-pointer shadow-2xs"
                 title="编辑探测任务"
               >
                 <Pencil size={13} />
@@ -396,7 +396,7 @@ const Row = ({
             <Dialog.Trigger asChild>
               <button
                 type="button"
-                className="size-7 rounded-md border border-border/60 hover:bg-rose-500/10 text-muted-foreground hover:text-rose-600 dark:hover:text-rose-400 inline-flex items-center justify-center transition-colors cursor-pointer shadow-2xs"
+                className="size-10 rounded-md border border-border/60 hover:bg-rose-500/10 text-muted-foreground hover:text-rose-600 dark:hover:text-rose-400 inline-flex items-center justify-center transition-colors cursor-pointer shadow-2xs"
                 title="删除探测任务"
               >
                 <Trash2 size={13} />
