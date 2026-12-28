@@ -65,7 +65,7 @@ function EditButton({ node, open: controlledOpen, onOpenChange }: { node: NodeDe
         <Dialog.Trigger asChild>
           <button
             type="button"
-            className="size-7 rounded-md border border-border/60 text-muted-foreground hover:text-foreground hover:bg-muted inline-flex items-center justify-center transition-colors cursor-pointer shadow-2xs"
+            className="size-8 rounded-md border border-border/60 text-muted-foreground hover:text-foreground hover:bg-muted inline-flex items-center justify-center transition-colors cursor-pointer shadow-2xs"
             title={t("admin.nodeEdit.editInfo", "编辑信息")}
           >
             <Pencil size={13} />

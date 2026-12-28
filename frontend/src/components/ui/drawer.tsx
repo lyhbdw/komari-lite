@@ -155,11 +155,69 @@ function DrawerContent({
   const { open, setOpen, direction } = useDrawerContext();
   const resolvedAppearance = useSystemTheme();
 
-  // 关闭时保持挂载直到滑出动画结束
   const [mounted, setMounted] = React.useState(open);
+  const contentRef = React.useRef<HTMLDivElement>(null);
+  const previousFocusRef = React.useRef<HTMLElement | null>(null);
+
+  React.useEffect(() => {
+    if (!open) {
+      const previousFocus = previousFocusRef.current;
+      if (previousFocus?.isConnected) {
+        previousFocus.focus({ preventScroll: true });
+      }
+      previousFocusRef.current = null;
+      return;
+    }
+
+    previousFocusRef.current = document.activeElement instanceof HTMLElement
+      ? document.activeElement
+      : null;
+  }, [open]);
+
+  React.useEffect(() => {
+    if (!open || !mounted) return;
+    const frame = window.requestAnimationFrame(() => {
+      contentRef.current?.focus({ preventScroll: true });
+    });
+    return () => window.cancelAnimationFrame(frame);
+  }, [open, mounted]);
+
+  const handleKeyDown = (event: React.KeyboardEvent<HTMLDivElement>) => {
+    if (event.key !== "Tab") return;
+    const content = contentRef.current;
+    if (!content) return;
+    const focusableElements = Array.from(
+      content.querySelectorAll(
+        'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
+      )
+    ).filter((element): element is HTMLElement =>
+      element instanceof HTMLElement && element.getClientRects().length > 0 && getComputedStyle(element).visibility !== "hidden"
+    );
+
+    if (focusableElements.length === 0) {
+      event.preventDefault();
+      content.focus();
+      return;
+    }
+
+    const first = focusableElements[0];
+    const last = focusableElements[focusableElements.length - 1];
+    const active = document.activeElement;
+    if (event.shiftKey && (active === first || active === content)) {
+      event.preventDefault();
+      last.focus();
+    } else if (!event.shiftKey && (active === last || active === content)) {
+      event.preventDefault();
+      first.focus();
+    } else if (!content.contains(active)) {
+      event.preventDefault();
+      (event.shiftKey ? last : first).focus();
+    }
+  };
+
   React.useEffect(() => {
     if (open) setMounted(true);
-  }, [open ]);
+  }, [open]);
 
   // Escape 关闭 + 打开时锁定 body 滚动
   React.useEffect(() => {
@@ -182,8 +240,11 @@ function DrawerContent({
     <Theme appearance={resolvedAppearance} accentColor="gray">
       <DrawerOverlay />
       <div
+        ref={contentRef}
         role="dialog"
         aria-modal="true"
+        tabIndex={-1}
+        onKeyDown={handleKeyDown}
         data-slot="drawer-content"
         data-vaul-drawer-direction={direction}
         onTransitionEnd={(e) => {

@@ -54,11 +54,16 @@ function DetailView({ node }: { node: NodeDetail }) {
     probe?.status === "ok" && probe.country === "CN"
       ? "text-rose-600 dark:text-rose-400 font-semibold"
       : "text-foreground/90";
+  const gpuName = node.gpu_name?.trim();
 
   return (
     <Drawer direction={isMobile ? "bottom" : "right"} onOpenChange={(open) => { if (open) void refreshRegionChecks(); }}>
       <DrawerTrigger asChild>
-        <div className="flex items-center gap-2.5 py-1 hover:underline cursor-pointer group">
+        <button
+          type="button"
+          aria-label={`${t("admin.nodeDetail.openDetails", "打开节点详情")}: ${node.name}`}
+          className="flex w-full items-center gap-2.5 rounded-md py-1 text-left hover:underline cursor-pointer group outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+        >
           <div className="relative shrink-0 w-6 h-5 flex items-center justify-center">
             <Flag flag={node.region} size="5" className="m-0 shrink-0 rounded-xs" />
             <span
@@ -94,12 +99,12 @@ function DetailView({ node }: { node: NodeDetail }) {
               {node.os || "Linux"} {node.arch ? `· ${node.arch}` : ""} {node.version ? `· v${node.version}` : ""}
             </span>
           </div>
-        </div>
+        </button>
       </DrawerTrigger>
-      <DrawerContent>
+      <DrawerContent aria-labelledby={`node-detail-title-${node.uuid}`}>
         <DrawerHeader className="gap-1">
           <div className="flex items-center gap-2">
-            <DrawerTitle>{node.name}</DrawerTitle>
+            <DrawerTitle id={`node-detail-title-${node.uuid}`}>{node.name}</DrawerTitle>
             <span
               className={`px-2 py-0.5 text-xs font-medium rounded-full ${
                 node.online
@@ -162,8 +167,9 @@ function DetailView({ node }: { node: NodeDetail }) {
                       </span>
                       <IconButton
                         variant="ghost"
-                        className="size-5"
+                        className="size-9"
                         type="button"
+                        aria-label={t("admin.nodeDetail.copyIpv4", "复制 IPv4 地址")}
                         onClick={() => {
                           copyToClipboard(node.ipv4!, {
                             successMessage: `已复制 IPv4: ${node.ipv4}`,
@@ -184,8 +190,9 @@ function DetailView({ node }: { node: NodeDetail }) {
                       </span>
                       <IconButton
                         variant="ghost"
-                        className="size-5"
+                        className="size-9"
                         type="button"
+                        aria-label={t("admin.nodeDetail.copyIpv6", "复制 IPv6 地址")}
                         onClick={() => {
                           copyToClipboard(node.ipv6!, {
                             successMessage: `已复制 IPv6: ${node.ipv6}`,
@@ -304,7 +311,9 @@ function DetailView({ node }: { node: NodeDetail }) {
                 id="detail-gpu_name"
                 className="bg-muted px-3 py-2 rounded border select-text"
               >
-                {node.gpu_name || (
+                {gpuName && gpuName.toLowerCase() !== "none" ? (
+                  gpuName
+                ) : (
                   <span className="text-muted-foreground">-</span>
                 )}
               </span>

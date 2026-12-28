@@ -81,7 +81,7 @@ const TableToolbar = ({
           <button
             type="button"
             onClick={() => setSelectedStatus("all")}
-            className={`h-7 px-3 rounded-md transition-all cursor-pointer font-medium text-xs ${
+            className={`h-8 px-2.5 rounded-md transition-all cursor-pointer font-medium text-xs ${
               selectedStatus === "all"
                 ? "bg-card text-foreground shadow-2xs font-semibold"
                 : "text-muted-foreground hover:text-foreground"
@@ -92,7 +92,7 @@ const TableToolbar = ({
           <button
             type="button"
             onClick={() => setSelectedStatus("online")}
-            className={`h-7 px-3 rounded-md flex items-center gap-1.5 transition-all cursor-pointer font-medium text-xs ${
+            className={`h-8 px-2.5 rounded-md flex items-center gap-1.5 transition-all cursor-pointer font-medium text-xs ${
               selectedStatus === "online"
                 ? "bg-card text-foreground shadow-2xs font-semibold"
                 : "text-muted-foreground hover:text-foreground"
@@ -104,7 +104,7 @@ const TableToolbar = ({
           <button
             type="button"
             onClick={() => setSelectedStatus("offline")}
-            className={`h-7 px-3 rounded-md flex items-center gap-1.5 transition-all cursor-pointer font-medium text-xs ${
+            className={`h-8 px-2.5 rounded-md flex items-center gap-1.5 transition-all cursor-pointer font-medium text-xs ${
               selectedStatus === "offline"
                 ? "bg-card text-foreground shadow-2xs font-semibold"
                 : "text-muted-foreground hover:text-foreground"
@@ -117,7 +117,7 @@ const TableToolbar = ({
             <button
               type="button"
               onClick={() => setSelectedStatus(selectedStatus === "expiring" ? "all" : "expiring")}
-              className={`h-7 px-3 rounded-md flex items-center gap-1.5 transition-all cursor-pointer font-medium text-xs ${
+              className={`h-8 px-2.5 rounded-md flex items-center gap-1.5 transition-all cursor-pointer font-medium text-xs ${
                 selectedStatus === "expiring"
                   ? "bg-amber-500/15 text-amber-700 dark:text-amber-300 shadow-2xs font-semibold border border-amber-500/30"
                   : "text-muted-foreground hover:text-foreground"
@@ -131,13 +131,16 @@ const TableToolbar = ({
       </div>
 
       {/* 右侧：升级 Agent + 搜索框 + 分组下拉 + 添加节点 */}
-      <div className="flex items-center gap-2 w-full lg:w-auto flex-wrap sm:flex-nowrap">
-        <UpgradeAgentButton />
+      <div className="flex items-center gap-2 w-full lg:w-auto flex-wrap lg:flex-nowrap">
+        <div className="order-last lg:order-none">
+          <UpgradeAgentButton />
+        </div>
 
-        <div className="relative flex-1 sm:w-52 flex items-center">
+        <div className="relative order-first flex-1 basis-full flex items-center lg:order-none lg:basis-auto lg:w-52">
           <Search size={13} className="absolute left-2.5 text-muted-foreground pointer-events-none" />
           <input
             type="text"
+            aria-label={t("admin.nodeTable.searchByName", "搜索节点名称或 IP")}
             placeholder={t("admin.nodeTable.searchByName", "搜索节点、IP...")}
             value={searchTerm}
             onChange={(e) => setSearchTerm(e.target.value)}

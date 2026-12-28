@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { readFile } from "node:fs/promises";
 import { resolve } from "node:path";
+import { spawnSync } from "node:child_process";
 
 const source = async (path) => readFile(resolve("src", path), "utf8");
 
@@ -55,6 +56,53 @@ test("zero-result node filters render an explanatory empty state", async () => {
   const nodes = await source("pages/admin/servers/NodeTable.tsx");
   assert.ok(/localNodes\.length === 0/.test(nodes), "branches on an empty filtered node list");
   assert.ok(/当前筛选条件下没有节点/.test(nodes), "explains the zero-result filter state");
+});
+
+test("node detail trigger and drawer expose keyboard and dialog semantics", async () => {
+  const detail = await source("pages/admin/servers/DetailView.tsx");
+  const drawer = await source("components/ui/drawer.tsx");
+
+  assert.ok(detail.includes('admin.nodeDetail.openDetails'), "uses a named native button for node details");
+  assert.ok(detail.includes('<DrawerContent aria-labelledby={`node-detail-title-${node.uuid}`}>'), "associates the dialog with its visible title");
+  assert.ok(detail.includes('id={`node-detail-title-${node.uuid}`}'), "provides a stable title id per node");
+  assert.ok(detail.includes('gpuName.toLowerCase() !== "none"'), "does not render the agent's string sentinel as a GPU model");
+  assert.ok(drawer.includes("focusableElements") && drawer.includes("onKeyDown={handleKeyDown}"), "keeps keyboard focus inside the open drawer");
+  assert.ok(drawer.includes("previousFocusRef.current") && drawer.includes("previousFocus.focus({ preventScroll: true })"), "restores focus to the opener when the drawer closes");
+});
+
+test("mobile node toolbar and row actions have usable names and touch targets", async () => {
+  const toolbar = await source("pages/admin/servers/TableToolbar.tsx");
+  const nodes = await source("pages/admin/servers/NodeTable.tsx");
+
+  assert.ok(toolbar.includes('aria-label={t("admin.nodeTable.searchByName"'), "gives search an accessible name");
+  assert.ok(toolbar.includes("basis-full") && toolbar.includes("lg:basis-auto"), "lets mobile search use a full row");
+  assert.ok(nodes.includes('className="size-9 rounded-md border border-border/60'), "makes the mobile action trigger at least 36px");
+});
+
+test("table scroll guidance is visible before an overflowing table", async () => {
+  const table = await source("components/ui/table.tsx");
+  const hint = table.indexOf("{isOverflowing && (");
+  const container = table.indexOf("ref={containerRef}");
+  assert.ok(hint >= 0 && hint < container, "places the scroll cue beside the table header, not after all rows");
+});
+
+test("audit log page exposes a type filter through the supported API query", async () => {
+  const logs = await source("pages/admin/log.tsx");
+  const router = await readFile(resolve("../web/router/router.go"), "utf8");
+  assert.ok(logs.includes('aria-label={t("logs.filter_type"'), "labels the log-type filter");
+  assert.ok(logs.includes('params.set("msg_type", msgType)'), "sends the selected type to the API");
+  assert.ok(router.includes('WithQuery("limit", "page", "msg_type")'), "allows the logs endpoint to bind the filter");
+});
+
+test("Radix compatibility shim has no ESLint errors", async () => {
+  const lint = spawnSync(
+    process.execPath,
+    [resolve("node_modules/eslint/bin/eslint.js"), "src/components/ui/radix-shim.tsx", "--format", "json"],
+    { encoding: "utf8" }
+  );
+  assert.equal(lint.error, undefined, lint.error?.message);
+  const [result] = JSON.parse(lint.stdout);
+  assert.equal(result.errorCount, 0, result.messages.map((message) => message.message).join("\\n"));
 });
 
 test("reported small controls have at least 32px hit-target dimensions", async () => {
