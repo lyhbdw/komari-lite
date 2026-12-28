@@ -10,7 +10,7 @@ import {
 import { Dialog } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { useTranslation } from "react-i18next";
-import { ChevronLeft, ChevronRight, Copy, FileText } from "lucide-react";
+import { ChevronLeft, ChevronRight, Copy, FileText, Search, X } from "lucide-react";
 import Loading from "@/components/loading";
 import { copyToClipboard } from "@/utils/clipboard";
 
@@ -61,16 +61,24 @@ const LogPage = () => {
   const [page, setPage] = React.useState<number>(1);
   const [total, setTotal] = React.useState<number>(0);
   const [limit, setLimit] = React.useState<number>(15);
+  const [filterText, setFilterText] = React.useState("");
+  const [msgType, setMsgType] = React.useState("");
   const [activeLog, setActiveLog] = React.useState<Log | null>(null);
   const [t] = useTranslation();
 
   React.useEffect(() => {
+    const timer = window.setTimeout(() => setMsgType(filterText.trim()), 300);
+    return () => window.clearTimeout(timer);
+  }, [filterText]);
+
+  React.useEffect(() => {
     const fetchLogs = async () => {
       setLoading(true);
+      setError(null);
       try {
-        const response = await fetch(
-          `/api/admin/logs?limit=${limit}&page=${page}`
-        );
+        const params = new URLSearchParams({ limit: String(limit), page: String(page) });
+        if (msgType) params.set("msg_type", msgType);
+        const response = await fetch(`/api/admin/logs?${params.toString()}`);
         if (!response.ok) {
           throw new Error("Failed to fetch logs");
         }
@@ -84,7 +92,7 @@ const LogPage = () => {
       }
     };
     fetchLogs();
-  }, [page, limit]);
+  }, [page, limit, msgType]);
 
   const totalPages = Math.max(1, Math.ceil(total / limit));
   const siblingsCount = 1;
@@ -137,23 +145,49 @@ const LogPage = () => {
           </p>
         </div>
 
-        {/* 每页条数下拉选择 */}
-        <div className="flex items-center gap-2 text-xs text-muted-foreground">
-          <span>{t("logs.per_page", "每页显示")}:</span>
-          <select
-            value={limit}
-            onChange={(e) => {
-              setLimit(Number(e.target.value));
-              setPage(1);
-            }}
-            className="h-8 px-2 text-xs rounded-md border border-border bg-card text-foreground outline-none focus:border-foreground/50 cursor-pointer shadow-2xs font-mono"
-          >
-            {[10, 15, 20, 50, 100].map((n) => (
-              <option key={n} value={n}>
-                {n} 条
-              </option>
-            ))}
-          </select>
+        <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
+          <div className="relative w-full sm:w-56">
+            <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground pointer-events-none" />
+            <input
+              id="audit-log-type-filter"
+              type="search"
+              aria-label={t("logs.filter_type", "按类型筛选日志")}
+              value={filterText}
+              onChange={(event) => {
+                setFilterText(event.target.value);
+                setPage(1);
+              }}
+              placeholder={t("logs.filter_type_placeholder", "按类型精确筛选")}
+              className="h-9 w-full rounded-md border border-border bg-card pl-9 pr-9 text-sm text-foreground shadow-2xs outline-none placeholder:text-muted-foreground/70 focus-visible:ring-2 focus-visible:ring-ring"
+            />
+            {filterText && (
+              <button
+                type="button"
+                aria-label={t("logs.clear_filter", "清除类型筛选")}
+                onClick={() => setFilterText("")}
+                className="absolute right-0.5 top-1/2 inline-flex size-8 -translate-y-1/2 items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              >
+                <X size={14} />
+              </button>
+            )}
+          </div>
+          <div className="flex items-center gap-2 text-xs text-muted-foreground">
+            <span>{t("logs.per_page", "每页显示")}:</span>
+            <select
+              value={limit}
+              onChange={(e) => {
+                setLimit(Number(e.target.value));
+                setPage(1);
+              }}
+              className="h-9 px-2 text-xs rounded-md border border-border bg-card text-foreground outline-none focus:border-foreground/50 cursor-pointer shadow-2xs font-mono"
+            >
+              {[10, 15, 20, 50, 100].map((n) => (
+                <option key={n} value={n}>
+                  {n} 条
+                </option>
+              ))}
+            </select>
+          </div>
         </div>
       </div>
 

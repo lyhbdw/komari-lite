@@ -27,6 +27,8 @@ export const Flex = ({
   style,
   ...props
 }: any) => {
+  // Preserve the compatibility prop without forwarding it as a DOM attribute.
+  void my;
   const dirCls =
     direction === "column"
       ? "flex-col"
@@ -192,6 +194,9 @@ export const IconButton = React.forwardRef<HTMLButtonElement, any>(
 IconButton.displayName = "IconButton";
 
 export const Badge = ({ color, variant, size, className, children, ...props }: any) => {
+  // Keep legacy style props out of the rendered span until the shim supports them.
+  void variant;
+  void size;
   const colorCls =
     color === "red"
       ? "bg-destructive/10 text-destructive border-destructive/20"
@@ -455,10 +460,10 @@ export const Popover = {
   Root: ({ open: controlledOpen, onOpenChange, children }: any) => {
     const [uncontrolledOpen, setUncontrolledOpen] = React.useState(false);
     const isOpen = controlledOpen !== undefined ? controlledOpen : uncontrolledOpen;
-    const setOpen = (o: boolean) => {
+    const setOpen = React.useCallback((o: boolean) => {
       setUncontrolledOpen(o);
       onOpenChange?.(o);
-    };
+    }, [onOpenChange]);
     const ref = React.useRef<HTMLDivElement>(null);
     React.useEffect(() => {
       const handleClick = (e: MouseEvent) => {
@@ -468,7 +473,7 @@ export const Popover = {
       };
       if (isOpen) document.addEventListener("mousedown", handleClick);
       return () => document.removeEventListener("mousedown", handleClick);
-    }, [isOpen]);
+    }, [isOpen, setOpen]);
     return (
       <PopoverContext.Provider value={{ open: isOpen, setOpen }}>
         <div ref={ref} className="relative inline-flex items-center">

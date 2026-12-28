@@ -126,7 +126,7 @@ const ServerRow = ({
           tags={node.tags || ""}
         />
       </TableCell>
-      <TableCell className="w-44 px-2 text-center whitespace-nowrap sticky right-0 z-10 bg-card">
+      <TableCell className="w-12 px-1 text-center whitespace-nowrap sticky right-0 z-10 bg-card md:w-44 md:px-2">
         <ActionButtons
           node={node}
           settings={settings}
@@ -312,7 +312,7 @@ const NodeTable = ({
                   {renderSortIcon("billing")}
                 </span>
               </TableHead>
-              <TableHead className="w-44 px-2 text-center sticky right-0 z-20 bg-muted/40">
+              <TableHead className="w-12 px-1 text-center sticky right-0 z-20 bg-muted/40 md:w-44 md:px-2">
                 {t("common.actions", "操作")}
               </TableHead>
             </TableRow>
@@ -406,7 +406,7 @@ const ActionButtons = ({
           <DropdownMenu.Trigger>
             <button
               type="button"
-              className="size-7 rounded-md border border-border/60 text-muted-foreground hover:text-foreground hover:bg-muted inline-flex items-center justify-center transition-colors cursor-pointer shadow-2xs"
+              className="size-9 rounded-md border border-border/60 text-muted-foreground hover:text-foreground hover:bg-muted inline-flex items-center justify-center transition-colors cursor-pointer shadow-2xs"
               title={t("common.actions", "操作")}
               aria-label={t("common.actions", "操作")}
             >
@@ -451,7 +451,7 @@ const ActionButtons = ({
       <button
         type="button"
         onClick={() => setRenewOpen(true)}
-        className={`size-7 rounded-md border inline-flex items-center justify-center transition-colors cursor-pointer shadow-2xs ${
+        className={`size-8 rounded-md border inline-flex items-center justify-center transition-colors cursor-pointer shadow-2xs ${
           isExpiring
             ? "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border-emerald-500/30 hover:bg-emerald-500/25"
             : "border-border/60 text-muted-foreground hover:text-emerald-600 dark:hover:text-emerald-400 hover:bg-muted"
@@ -465,7 +465,7 @@ const ActionButtons = ({
       <button
         type="button"
         onClick={() => setBillingOpen(true)}
-        className="size-7 rounded-md border border-border/60 text-muted-foreground hover:text-foreground hover:bg-muted inline-flex items-center justify-center transition-colors cursor-pointer shadow-2xs"
+        className="size-8 rounded-md border border-border/60 text-muted-foreground hover:text-foreground hover:bg-muted inline-flex items-center justify-center transition-colors cursor-pointer shadow-2xs"
         title={t("admin.nodeTable.billing", "账单管理")}
       >
         <CircleDollarSign size={13} />
@@ -475,7 +475,7 @@ const ActionButtons = ({
       <button
         type="button"
         onClick={() => setInstallOpen(true)}
-        className="size-7 rounded-md border border-border/60 text-muted-foreground hover:text-foreground hover:bg-muted inline-flex items-center justify-center transition-colors cursor-pointer shadow-2xs"
+        className="size-8 rounded-md border border-border/60 text-muted-foreground hover:text-foreground hover:bg-muted inline-flex items-center justify-center transition-colors cursor-pointer shadow-2xs"
         title={t("admin.nodeTable.installCommand", "安装指令")}
       >
         <Download size={13} />
@@ -485,7 +485,7 @@ const ActionButtons = ({
       <button
         type="button"
         onClick={() => setDeleteOpen(true)}
-        className="size-7 rounded-md border border-border/60 text-muted-foreground hover:text-rose-600 dark:hover:text-rose-400 hover:bg-rose-500/10 inline-flex items-center justify-center transition-colors cursor-pointer shadow-2xs"
+        className="size-8 rounded-md border border-border/60 text-muted-foreground hover:text-rose-600 dark:hover:text-rose-400 hover:bg-rose-500/10 inline-flex items-center justify-center transition-colors cursor-pointer shadow-2xs"
         title={t("common.delete", "删除节点")}
       >
         <Trash2Icon size={13} />

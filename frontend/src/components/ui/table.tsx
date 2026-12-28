@@ -33,6 +33,15 @@ function Table({ className, ...props }: React.ComponentProps<"table">) {
 
   return (
     <div className="w-full">
+      {isOverflowing && (
+        <p
+          aria-hidden="true"
+          className="flex items-center justify-end gap-1 px-2 pb-1 text-[11px] text-muted-foreground"
+        >
+          <ArrowLeftRight size={12} />
+          <span>{scrollHint}</span>
+        </p>
+      )}
       <div
         ref={containerRef}
         data-slot="table-container"
@@ -48,15 +57,6 @@ function Table({ className, ...props }: React.ComponentProps<"table">) {
           {...props}
         />
       </div>
-      {isOverflowing && (
-        <p
-          aria-hidden="true"
-          className="flex items-center justify-end gap-1 px-2 pt-1 text-[11px] text-muted-foreground"
-        >
-          <ArrowLeftRight size={12} />
-          <span>{scrollHint}</span>
-        </p>
-      )}
     </div>
   );
 }
