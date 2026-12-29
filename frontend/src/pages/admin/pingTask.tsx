@@ -37,7 +37,7 @@ const InnerLayout = () => {
   }
 
   return (
-    <div className="space-y-4 km-page-admin-pingtask max-w-7xl">
+    <div className="space-y-3 km-page-admin-pingtask max-w-7xl">
       {/* 1. 统一精致页头 */}
       <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-2 pb-2 border-b border-border/40">
         <div>
@@ -177,7 +177,7 @@ const AddButton: React.FC = () => {
           <span>{t("common.add", "添加任务")}</span>
         </button>
       </Dialog.Trigger>
-      <Dialog.Content className="sm:max-w-md p-6 gap-5">
+      <Dialog.Content className="sm:max-w-md p-5 gap-4">
         <Dialog.Header className="space-y-1.5 text-left">
           <Dialog.Title className="flex items-center gap-2 text-base font-semibold leading-none tracking-tight text-foreground">
             <Activity size={16} className="text-muted-foreground shrink-0" />

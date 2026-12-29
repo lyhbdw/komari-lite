@@ -10,7 +10,7 @@ import { toast } from "sonner";
 import { formatBytes, stringToBytes } from "@/utils/unitHelper";
 import Tips from "@/components/ui/tips";
 
-function EditButton({ node, open: controlledOpen, onOpenChange }: { node: NodeDetail; open?: boolean; onOpenChange?: (open: boolean) => void }) {
+function EditButton({ node, open: controlledOpen, onOpenChange, onCloseAutoFocus }: { node: NodeDetail; open?: boolean; onOpenChange?: (open: boolean) => void; onCloseAutoFocus?: React.ComponentProps<typeof Dialog.Content>["onCloseAutoFocus"] }) {
   const { t } = useTranslation();
   const [internalOpen, setInternalOpen] = useState(false);
   const open = controlledOpen ?? internalOpen;
@@ -72,7 +72,7 @@ function EditButton({ node, open: controlledOpen, onOpenChange }: { node: NodeDe
           </button>
         </Dialog.Trigger>
       )}
-      <Dialog.Content className="sm:max-w-[460px] p-6 gap-5">
+      <Dialog.Content className="sm:max-w-[460px] p-5 gap-4" onCloseAutoFocus={onCloseAutoFocus}>
         <Dialog.Header className="space-y-1.5 text-left">
           <Dialog.Title className="flex items-center gap-2 text-base font-semibold leading-none tracking-tight text-foreground">
             <Pencil size={15} className="text-muted-foreground shrink-0" />

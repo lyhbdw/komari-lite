@@ -34,7 +34,7 @@ export const ServerView = ({ pingTasks }: { pingTasks: PingTask[] }) => {
   );
 
   return (
-    <div className="rounded-xl border border-border/70 bg-card overflow-hidden shadow-2xs">
+    <div className="rounded-lg border border-border/60 bg-card overflow-hidden">
       <Table>
         <TableHeader>
           <TableRow className="bg-muted/40 border-b border-border/80 text-[11px] text-muted-foreground">
@@ -202,7 +202,7 @@ const ServerRow: React.FC<{
               <Settings2 size={13} />
             </button>
           </Dialog.Trigger>
-          <Dialog.Content className="sm:max-w-md p-6 gap-5 km-pingtask-server-form">
+          <Dialog.Content className="sm:max-w-md p-5 gap-4 km-pingtask-server-form">
             <Dialog.Header className="space-y-1.5 text-left">
               <Dialog.Title className="flex items-center gap-2 text-base font-semibold leading-none tracking-tight text-foreground">
                 <Server size={16} className="text-muted-foreground shrink-0" />

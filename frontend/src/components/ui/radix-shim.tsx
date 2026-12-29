@@ -324,27 +324,43 @@ export const TextField = {
   ),
 };
 
+type SelectItem = {
+  id: string;
+  value: string;
+  label: React.ReactNode;
+};
+
 const SelectContext = React.createContext<{
   value?: string;
   onValueChange?: (val: string) => void;
-  items: Array<{ value: string; label: React.ReactNode }>;
-  registerItem: (val: string, label: React.ReactNode) => void;
-}>({ items: [], registerItem: () => {} });
+  items: SelectItem[];
+  registerItem: (id: string, value: string, label: React.ReactNode) => void;
+  unregisterItem: (id: string) => void;
+}>({ items: [], registerItem: () => {}, unregisterItem: () => {} });
 
 export const Select = {
   Root: ({ value: propVal, defaultValue, onValueChange, children }: any) => {
     const [val, setVal] = React.useState(propVal ?? defaultValue ?? "");
-    const [items, setItems] = React.useState<Array<{ value: string; label: React.ReactNode }>>([]);
+    const [items, setItems] = React.useState<SelectItem[]>([]);
     const actualVal = propVal !== undefined ? propVal : val;
-    const registerItem = React.useCallback((value: string, label: React.ReactNode) => {
-      setItems((prev) => (prev.some((i) => i.value === value) ? prev : [...prev, { value, label }]));
+    const registerItem = React.useCallback((id: string, value: string, label: React.ReactNode) => {
+      setItems((prev) => {
+        const index = prev.findIndex((item) => item.id === id);
+        if (index === -1) return [...prev, { id, value, label }];
+        const next = prev.slice();
+        next[index] = { id, value, label };
+        return next;
+      });
+    }, []);
+    const unregisterItem = React.useCallback((id: string) => {
+      setItems((prev) => prev.filter((item) => item.id !== id));
     }, []);
     const handleChange = (newVal: string) => {
       setVal(newVal);
       onValueChange?.(newVal);
     };
     return (
-      <SelectContext.Provider value={{ value: actualVal, onValueChange: handleChange, items, registerItem }}>
+      <SelectContext.Provider value={{ value: actualVal, onValueChange: handleChange, items, registerItem, unregisterItem }}>
         {children}
       </SelectContext.Provider>
     );
@@ -363,7 +379,7 @@ export const Select = {
           )}
         >
           {items.map((item) => (
-            <option key={item.value} value={item.value} className="bg-popover text-popover-foreground">
+            <option key={item.id} value={item.value} className="bg-popover text-popover-foreground">
               {typeof item.label === "string" ? item.label : item.value}
             </option>
           ))}
@@ -374,10 +390,12 @@ export const Select = {
   },
   Content: ({ children }: any) => <>{children}</>,
   Item: ({ value, children }: any) => {
-    const { registerItem } = React.useContext(SelectContext);
+    const { registerItem, unregisterItem } = React.useContext(SelectContext);
+    const itemId = React.useId();
     React.useEffect(() => {
-      registerItem(value, children);
-    }, [value, children, registerItem]);
+      registerItem(itemId, value, children);
+      return () => unregisterItem(itemId);
+    }, [itemId, value, children, registerItem, unregisterItem]);
     return null;
   },
 };
@@ -434,18 +452,19 @@ export const DropdownMenu = {
   Item: ({ onClick, className, children }: any) => {
     const { setOpen } = React.useContext(DropdownContext);
     return (
-      <div
+      <button
+        type="button"
         onClick={(e) => {
           onClick?.(e);
           setOpen(false);
         }}
         className={cn(
-          "relative flex cursor-pointer select-none items-center rounded-md px-2 py-1.5 text-xs outline-none hover:bg-muted hover:text-foreground transition-colors",
+          "relative flex w-full min-h-9 cursor-pointer select-none items-center rounded-md px-2 py-1.5 text-left text-xs outline-none hover:bg-muted hover:text-foreground focus-visible:bg-muted focus-visible:text-foreground transition-colors",
           className
         )}
       >
         {children}
-      </div>
+      </button>
     );
   },
   Separator: () => <div className="-mx-1 my-1 h-px bg-border" />,

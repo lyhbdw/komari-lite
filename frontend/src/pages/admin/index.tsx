@@ -258,15 +258,6 @@ const Layout = () => {
 
   return (
     <div className="km-page-admin-index space-y-4">
-      {!isEmpty && (
-        <MetricsOverview
-          nodes={nodeDetail || []}
-          selectedStatus={selectedStatus}
-          setSelectedStatus={setSelectedStatus}
-          expiringCount={expiringCount}
-        />
-      )}
-
       <TableToolbar
         searchTerm={searchTerm}
         setSearchTerm={setSearchTerm}
@@ -278,8 +269,16 @@ const Layout = () => {
         totalNodes={nodeDetail?.length || 0}
         onlineCount={nodeDetail?.filter((n) => n.online).length || 0}
         offlineCount={nodeDetail?.filter((n) => !n.online).length || 0}
-        expiringCount={expiringCount}
-        selectedNodes={selectedNodes}
+        summary={
+          !isEmpty && (
+            <MetricsOverview
+              nodes={nodeDetail || []}
+              selectedStatus={selectedStatus}
+              setSelectedStatus={setSelectedStatus}
+              expiringCount={expiringCount}
+            />
+          )
+        }
       />
 
       {/* 批量操作浮动工具栏 */}

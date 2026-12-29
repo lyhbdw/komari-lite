@@ -47,7 +47,7 @@ const ServerRow = ({
     <TableRow
       ref={setNodeRef}
       style={style}
-      className={`transition-colors h-[52px] ${
+      className={`transition-colors h-12 ${
         isDragging
           ? "bg-muted/70 shadow-md opacity-90 relative"
           : "hover:bg-muted/40"
@@ -126,7 +126,7 @@ const ServerRow = ({
           tags={node.tags || ""}
         />
       </TableCell>
-      <TableCell className="w-12 px-1 text-center whitespace-nowrap sticky right-0 z-10 bg-card md:w-44 md:px-2">
+      <TableCell className="w-12 px-1 text-center whitespace-nowrap sticky right-0 z-10 bg-card md:w-12">
         <ActionButtons
           node={node}
           settings={settings}
@@ -253,7 +253,7 @@ const NodeTable = ({
 
   return (
     <div
-      className={`rounded-xl border border-border/70 bg-card overflow-hidden shadow-2xs ${
+      className={`rounded-lg border border-border/60 bg-card overflow-hidden ${
         isDragging ? "select-none [&_*]:!cursor-default" : ""
       }`}
     >
@@ -312,7 +312,7 @@ const NodeTable = ({
                   {renderSortIcon("billing")}
                 </span>
               </TableHead>
-              <TableHead className="w-12 px-1 text-center sticky right-0 z-20 bg-muted/40 md:w-44 md:px-2">
+              <TableHead className="w-12 px-1 text-center sticky right-0 z-20 bg-muted/40">
                 {t("common.actions", "操作")}
               </TableHead>
             </TableRow>
@@ -358,7 +358,13 @@ const ActionButtons = ({
   isExpiring?: boolean;
 }) => {
   const { t } = useTranslation();
-  const isMobile = useIsMobile();
+  const actionButtonRef = React.useRef<HTMLButtonElement>(null);
+  const restoreActionButtonFocus = React.useCallback((event: Event) => {
+    const actionButton = actionButtonRef.current;
+    if (!actionButton?.isConnected) return;
+    event.preventDefault();
+    actionButton.focus({ preventScroll: true });
+  }, []);
   const [billingOpen, setBillingOpen] = useState(false);
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [renewOpen, setRenewOpen] = useState(false);
@@ -366,131 +372,65 @@ const ActionButtons = ({
   const [editOpen, setEditOpen] = useState(false);
 
   const cycleDays = Number(node.billing_cycle) > 0 ? Number(node.billing_cycle) : 30;
-
   const dialogs = (
     <>
-      <RenewDialog
-        node={node}
-        open={renewOpen}
-        onOpenChange={setRenewOpen}
-      />
-      <BillingButton
-        node={node}
-        open={billingOpen}
-        onOpenChange={setBillingOpen}
-        trigger={null}
-      />
+      <RenewDialog node={node} open={renewOpen} onOpenChange={setRenewOpen} onCloseAutoFocus={restoreActionButtonFocus} />
+      <BillingButton node={node} open={billingOpen} onOpenChange={setBillingOpen} trigger={null} onCloseAutoFocus={restoreActionButtonFocus} />
       <GenerateCommandButton
         settings={settings}
         nodeToken={node.token}
         open={installOpen}
         onOpenChange={setInstallOpen}
         trigger={null}
+        onCloseAutoFocus={restoreActionButtonFocus}
       />
-      <DeleteButton
-        node={node}
-        open={deleteOpen}
-        onOpenChange={setDeleteOpen}
-        trigger={null}
-      />
-      <EditButton node={node} open={editOpen} onOpenChange={setEditOpen} />
+      <DeleteButton node={node} open={deleteOpen} onOpenChange={setDeleteOpen} trigger={null} onCloseAutoFocus={restoreActionButtonFocus} />
+      <EditButton node={node} open={editOpen} onOpenChange={setEditOpen} onCloseAutoFocus={restoreActionButtonFocus} />
     </>
   );
 
-  // 触屏没有 hover，title 提示不可见：移动端收敛为带文字标签的溢出菜单，
-  // 避免 5 个无标签图标按钮难以识别。
-  if (isMobile) {
-    return (
-      <div className="flex items-center justify-center">
-        <DropdownMenu.Root>
-          <DropdownMenu.Trigger>
-            <button
-              type="button"
-              className="size-9 rounded-md border border-border/60 text-muted-foreground hover:text-foreground hover:bg-muted inline-flex items-center justify-center transition-colors cursor-pointer shadow-2xs"
-              title={t("common.actions", "操作")}
-              aria-label={t("common.actions", "操作")}
-            >
-              <MoreHorizontal size={14} />
-            </button>
-          </DropdownMenu.Trigger>
-          <DropdownMenu.Content align="end" className="min-w-[168px]">
-            <DropdownMenu.Item onClick={() => setEditOpen(true)} className="cursor-pointer">
-              <Pencil size={13} className="mr-2 shrink-0" />
-              <span className="truncate">{t("admin.nodeEdit.editInfo", "编辑信息")}</span>
-            </DropdownMenu.Item>
-            <DropdownMenu.Item onClick={() => setRenewOpen(true)} className="cursor-pointer">
-              <CalendarCheck size={13} className="mr-2 shrink-0" />
-              <span className="truncate">{t("admin.nodeTable.renewOneCycle", `快捷续费 (+${cycleDays}天)`)}</span>
-            </DropdownMenu.Item>
-            <DropdownMenu.Item onClick={() => setBillingOpen(true)} className="cursor-pointer">
-              <CircleDollarSign size={13} className="mr-2 shrink-0" />
-              <span className="truncate">{t("admin.nodeTable.billing", "账单管理")}</span>
-            </DropdownMenu.Item>
-            <DropdownMenu.Item onClick={() => setInstallOpen(true)} className="cursor-pointer">
-              <Download size={13} className="mr-2 shrink-0" />
-              <span className="truncate">{t("admin.nodeTable.installCommand", "安装指令")}</span>
-            </DropdownMenu.Item>
-            <DropdownMenu.Separator />
-            <DropdownMenu.Item onClick={() => setDeleteOpen(true)} className="cursor-pointer text-rose-600 dark:text-rose-400">
-              <Trash2Icon size={13} className="mr-2 shrink-0" />
-              <span className="truncate">{t("common.delete", "删除节点")}</span>
-            </DropdownMenu.Item>
-          </DropdownMenu.Content>
-        </DropdownMenu.Root>
-        {dialogs}
-      </div>
-    );
-  }
-
   return (
-    <div className="flex items-center justify-center gap-1">
-      {/* 1. 编辑信息 */}
-      <EditButton node={node} />
-
-      {/* 2. 续费按钮 */}
-      <button
-        type="button"
-        onClick={() => setRenewOpen(true)}
-        className={`size-8 rounded-md border inline-flex items-center justify-center transition-colors cursor-pointer shadow-2xs ${
-          isExpiring
-            ? "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border-emerald-500/30 hover:bg-emerald-500/25"
-            : "border-border/60 text-muted-foreground hover:text-emerald-600 dark:hover:text-emerald-400 hover:bg-muted"
-        }`}
-        title={t("admin.nodeTable.renewOneCycle", `快捷续费 (+${cycleDays}天)`)}
-      >
-        <CalendarCheck size={13} />
-      </button>
-
-      {/* 3. 账单管理 */}
-      <button
-        type="button"
-        onClick={() => setBillingOpen(true)}
-        className="size-8 rounded-md border border-border/60 text-muted-foreground hover:text-foreground hover:bg-muted inline-flex items-center justify-center transition-colors cursor-pointer shadow-2xs"
-        title={t("admin.nodeTable.billing", "账单管理")}
-      >
-        <CircleDollarSign size={13} />
-      </button>
-
-      {/* 4. 安装指令 */}
-      <button
-        type="button"
-        onClick={() => setInstallOpen(true)}
-        className="size-8 rounded-md border border-border/60 text-muted-foreground hover:text-foreground hover:bg-muted inline-flex items-center justify-center transition-colors cursor-pointer shadow-2xs"
-        title={t("admin.nodeTable.installCommand", "安装指令")}
-      >
-        <Download size={13} />
-      </button>
-
-      {/* 5. 删除节点 */}
-      <button
-        type="button"
-        onClick={() => setDeleteOpen(true)}
-        className="size-8 rounded-md border border-border/60 text-muted-foreground hover:text-rose-600 dark:hover:text-rose-400 hover:bg-rose-500/10 inline-flex items-center justify-center transition-colors cursor-pointer shadow-2xs"
-        title={t("common.delete", "删除节点")}
-      >
-        <Trash2Icon size={13} />
-      </button>
-
+    <div className="flex items-center justify-center">
+      <DropdownMenu.Root>
+        <DropdownMenu.Trigger>
+          <button
+            ref={actionButtonRef}
+            type="button"
+            className={`size-9 rounded-md border border-border/60 inline-flex items-center justify-center transition-colors cursor-pointer ${
+              isExpiring
+                ? "border-amber-500/40 text-amber-700 dark:text-amber-300 hover:bg-amber-500/10"
+                : "border-border/60 text-muted-foreground hover:text-foreground hover:bg-muted"
+            }`}
+            title={`${t("common.actions", "操作")}：${node.name}`}
+            aria-label={`${t("common.actions", "操作")}：${node.name}`}
+          >
+            <MoreHorizontal size={16} />
+          </button>
+        </DropdownMenu.Trigger>
+        <DropdownMenu.Content align="end" className="min-w-[176px]">
+          <DropdownMenu.Item onClick={() => setEditOpen(true)} className="cursor-pointer">
+            <Pencil size={13} className="mr-2 shrink-0" />
+            <span className="truncate">{t("admin.nodeEdit.editInfo", "编辑信息")}</span>
+          </DropdownMenu.Item>
+          <DropdownMenu.Item onClick={() => setRenewOpen(true)} className="cursor-pointer">
+            <CalendarCheck size={13} className="mr-2 shrink-0" />
+            <span className="truncate">{t("admin.nodeTable.renewOneCycle", `快捷续费 (+${cycleDays}天)`)}</span>
+          </DropdownMenu.Item>
+          <DropdownMenu.Item onClick={() => setBillingOpen(true)} className="cursor-pointer">
+            <CircleDollarSign size={13} className="mr-2 shrink-0" />
+            <span className="truncate">{t("admin.nodeTable.billing", "账单管理")}</span>
+          </DropdownMenu.Item>
+          <DropdownMenu.Item onClick={() => setInstallOpen(true)} className="cursor-pointer">
+            <Download size={13} className="mr-2 shrink-0" />
+            <span className="truncate">{t("admin.nodeTable.installCommand", "安装指令")}</span>
+          </DropdownMenu.Item>
+          <DropdownMenu.Separator />
+          <DropdownMenu.Item onClick={() => setDeleteOpen(true)} className="cursor-pointer text-rose-600 dark:text-rose-400">
+            <Trash2Icon size={13} className="mr-2 shrink-0" />
+            <span className="truncate">{t("common.delete", "删除节点")}</span>
+          </DropdownMenu.Item>
+        </DropdownMenu.Content>
+      </DropdownMenu.Root>
       {dialogs}
     </div>
   );

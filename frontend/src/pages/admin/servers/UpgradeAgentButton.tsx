@@ -69,17 +69,20 @@ const UpgradeAgentButton = () => {
   return (
     <Dialog.Root open={upgradeOpen} onOpenChange={setUpgradeOpen}>
       <Dialog.Trigger asChild>
-        <button
+        <Button
           type="button"
           onClick={() => openUpgradeDialog()}
-          className="h-8 px-2.5 rounded-lg border border-border/70 bg-card hover:bg-muted/40 text-muted-foreground hover:text-foreground transition-colors inline-flex items-center gap-1.5 text-xs font-medium cursor-pointer shadow-2xs shrink-0"
+          variant="outline"
+          size="sm"
+          className="h-9 rounded-lg px-2.5 text-xs shadow-2xs sm:h-8"
           title={t("admin.nodeTable.upgradeAgents", "批量升级 Agent")}
+          aria-label={t("admin.nodeTable.upgradeAgents", "批量升级 Agent")}
         >
-          <ArrowUpCircle size={13} />
-          <span className="hidden sm:inline">升级 Agent</span>
-        </button>
+          <ArrowUpCircle size={13} aria-hidden="true" />
+          <span>{t("admin.nodeTable.upgradeAgents", "批量升级 Agent")}</span>
+        </Button>
       </Dialog.Trigger>
-      <Dialog.Content className="sm:max-w-md p-6 gap-5">
+      <Dialog.Content className="sm:max-w-md p-5 gap-4">
         <Dialog.Header className="space-y-1.5 text-left">
           <Dialog.Title className="flex items-center gap-2 text-base font-semibold leading-none tracking-tight text-foreground">
             <ArrowUpCircle size={16} className="text-muted-foreground shrink-0" />

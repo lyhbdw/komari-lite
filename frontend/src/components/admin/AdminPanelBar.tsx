@@ -3,6 +3,13 @@ import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { Link, useLocation } from "react-router-dom";
 
+import {
+  Drawer,
+  DrawerClose,
+  DrawerContent,
+  DrawerTitle,
+  DrawerTrigger,
+} from "@/components/ui/drawer";
 import { useIsMobile } from "@/hooks/use-mobile";
 import menuConfig from "../../config/menuConfig.json";
 import type { MenuItem } from "../../types/menu";
@@ -33,6 +40,7 @@ const AdminPanelBar = ({ content }: AdminPanelBarProps) => {
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const { account } = useAccount();
   const isMobile = useIsMobile();
+  const navigationId = isMobile ? "admin-panel-navigation-mobile" : "admin-panel-navigation-desktop";
   const ishttps = window.location.protocol === "https:";
   const [t] = useTranslation();
   const { publicInfo } = usePublicInfo();
@@ -81,10 +89,8 @@ const AdminPanelBar = ({ content }: AdminPanelBarProps) => {
     return mergedBaseMenuItems.filter((item) => !item.bottom && Boolean(account?.logged_in));
   }, [mergedBaseMenuItems, account]);
 
-  // 侧边栏开合：用 CSS transition 实现（替代 motion 弹簧动画）
-  const sidebarWidth = sidebarOpen ? (isMobile ? "100vw" : "240px") : 0;
-  const sidebarOpacity = sidebarOpen ? 1 : isMobile ? 0 : 1;
-  const contentOpacity = sidebarOpen ? (isMobile ? 0 : 1) : 1;
+  // Keep desktop navigation compact; mobile navigation is a bounded overlay drawer.
+  const sidebarWidth = sidebarOpen ? "13rem" : "0px";
 
   function logout() {
     // CSRF 防御：登出改为 POST（服务端仅接受 POST）。
@@ -145,24 +151,97 @@ const AdminPanelBar = ({ content }: AdminPanelBarProps) => {
     );
   };
 
+  const navigationToggleButton = (
+    <Button
+      variant="ghost"
+      size="icon"
+      onClick={() => setSidebarOpen(!sidebarOpen)}
+      title={isMobile ? t("common.menu_sidebar", "Menu") : sidebarOpen ? t("common.close_sidebar", "Close menu") : t("common.menu_sidebar", "Menu")}
+      aria-label={isMobile ? t("common.menu_sidebar", "Menu") : sidebarOpen ? t("common.close_sidebar", "Close menu") : t("common.menu_sidebar", "Menu")}
+      aria-haspopup={isMobile ? "dialog" : undefined}
+      aria-expanded={sidebarOpen}
+      aria-controls={navigationId}
+      className="size-10 sm:size-8 text-muted-foreground hover:text-foreground transition-colors cursor-pointer"
+    >
+      {isMobile ? <Menu size={16} /> : sidebarOpen ? <X size={16} /> : <Menu size={16} />}
+    </Button>
+  );
+
+  const sidebarContent = (
+    <div className="p-2.5 flex flex-col justify-between" style={{ minHeight: "100%", minWidth: "208px" }}>
+      {isMobile && (
+        <div className="flex justify-end pb-1.5 mb-1.5 border-b border-border/50">
+          <DrawerClose asChild>
+            <Button
+              variant="ghost"
+              size="icon"
+              className="size-10 sm:size-8"
+              title={t("common.close_sidebar", "Close menu")}
+              aria-label={t("common.close_sidebar", "Close menu")}
+            >
+              <X size={16} />
+            </Button>
+          </DrawerClose>
+        </div>
+      )}
+
+      <div className="flex flex-col gap-0.5">
+        {mainItems.map((item: ExtendedMenuItem) => (
+          <SidebarItem
+            key={item.path}
+            to={item.path}
+            icon={renderIcon(
+              item.icon,
+              item.labelKey,
+              "w-4 h-4 shrink-0 flex items-center justify-center"
+            )}
+            children={item.rawLabel || t(item.labelKey)}
+            onClick={() => isMobile && setSidebarOpen(false)}
+            newTab={item.newTab}
+            reloadDocument={item.reloadDocument}
+          />
+        ))}
+        {mainItems.length === 0 && (
+          <p className="px-2.5 py-2 text-xs leading-relaxed text-muted-foreground/70">
+            {t("login.title", "登录")}
+            {"后显示管理功能"}
+          </p>
+        )}
+      </div>
+
+      {bottomItems.length > 0 && (
+        <div className="mt-auto pt-2.5 border-t border-sidebar-border/50 flex flex-col gap-0.5">
+          {bottomItems.map((item: ExtendedMenuItem) => (
+            <SidebarItem
+              key={item.path}
+              to={item.path}
+              icon={renderIcon(
+                item.icon,
+                item.labelKey,
+                "w-4 h-4 shrink-0 flex items-center justify-center"
+              )}
+              children={item.rawLabel || t(item.labelKey)}
+              onClick={() => isMobile && setSidebarOpen(false)}
+              newTab={item.newTab}
+              reloadDocument={item.reloadDocument}
+            />
+          ))}
+        </div>
+      )}
+    </div>
+  );
+
   return (
+    <Drawer direction="left" open={isMobile && sidebarOpen} onOpenChange={setSidebarOpen}>
     <div className="km-admin-layout flex flex-col h-screen w-screen overflow-hidden bg-background text-foreground">
       {/* Top Navbar */}
-      <header className="km-admin-panel-topbar h-[50px] shrink-0 border-b border-border/70 bg-background/85 backdrop-blur-md px-4 flex items-center justify-between sticky top-0 z-30 transition-colors">
+      <header className="km-admin-panel-topbar h-12 shrink-0 border-b border-border/70 bg-background px-3 sm:px-4 flex items-center justify-between sticky top-0 z-30">
         <div className="flex items-center gap-3">
-          <Button
-            variant="ghost"
-            size="icon"
-            onClick={() => setSidebarOpen(!sidebarOpen)}
-            title={t("common.menu_sidebar", "Menu")}
-            aria-label={t("common.menu_sidebar", "Menu")}
-            className="size-8 text-muted-foreground hover:text-foreground transition-colors cursor-pointer"
-            style={{
-              display: isMobile && sidebarOpen ? "none" : "flex",
-            }}
-          >
-            <Menu size={16} />
-          </Button>
+          {isMobile ? (
+            <DrawerTrigger asChild>{navigationToggleButton}</DrawerTrigger>
+          ) : (
+            navigationToggleButton
+          )}
           <Link to="/admin/servers" className="flex items-center gap-2 group">
             <span className="text-sm sm:text-base font-bold tracking-tight text-foreground group-hover:opacity-85 transition-opacity">
               Monitor
@@ -240,98 +319,34 @@ const AdminPanelBar = ({ content }: AdminPanelBarProps) => {
 
       {/* Main Workspace (Sidebar + Content) */}
       <div className="flex-1 flex overflow-hidden relative">
-        {/* Sidebar */}
+        {!isMobile && (
           <aside
-            className="km-admin-panel-nav border-r border-sidebar-border/70 bg-sidebar/95 backdrop-blur-xs shrink-0 transition-[width,opacity] duration-300 ease-out"
+            id="admin-panel-navigation-desktop"
+            aria-label={t("common.menu_sidebar", "Navigation")}
+            aria-hidden={!sidebarOpen}
+            inert={!sidebarOpen}
+            className="km-admin-panel-nav border-r border-sidebar-border/70 bg-sidebar shrink-0 transition-[width,opacity] duration-200 ease-out"
             style={{
               height: "100%",
-              position: isMobile ? "absolute" : "relative",
-              zIndex: isMobile ? 20 : 1,
+              position: "relative",
               overflowY: "auto",
               overflowX: "hidden",
               width: sidebarWidth,
-              opacity: sidebarOpacity,
+              opacity: sidebarOpen ? 1 : 0,
+              pointerEvents: sidebarOpen ? "auto" : "none",
             }}
           >
-            <div
-              className="p-3 flex flex-col justify-between"
-              style={{ minHeight: "100%", minWidth: "240px" }}
-            >
-              {/* Mobile Close Button */}
-              {isMobile && (
-                <div className="flex justify-end pb-2 mb-2 border-b border-border/50">
-                  <Button
-                    variant="ghost"
-                    size="icon"
-                    className="size-7"
-                    title={t("common.close_sidebar", "Close menu")}
-                    aria-label={t("common.close_sidebar", "Close menu")}
-                    onClick={() => setSidebarOpen(false)}
-                  >
-                    <X size={14} />
-                  </Button>
-                </div>
-              )}
-
-              {/* Main Navigation Links */}
-              <div className="space-y-1">
-                {mainItems.map((item: ExtendedMenuItem) => (
-                  <SidebarItem
-                    key={item.path}
-                    to={item.path}
-                    icon={renderIcon(
-                      item.icon,
-                      item.labelKey,
-                      "w-4 h-4 shrink-0 flex items-center justify-center"
-                    )}
-                    children={item.rawLabel || t(item.labelKey)}
-                    onClick={() => isMobile && setSidebarOpen(false)}
-                    newTab={item.newTab}
-                    reloadDocument={item.reloadDocument}
-                  />
-                ))}
-                {mainItems.length === 0 && (
-                  <p className="px-3 py-2 text-xs leading-relaxed text-muted-foreground/70">
-                    {t("login.title", "登录")}
-                    {"后显示管理功能"}
-                  </p>
-                )}
-              </div>
-
-              {/* Bottom Docked Items */}
-              {bottomItems.length > 0 && (
-                <div className="mt-auto pt-3 border-t border-sidebar-border/50 space-y-1">
-                  {bottomItems.map((item: ExtendedMenuItem) => (
-                    <SidebarItem
-                      key={item.path}
-                      to={item.path}
-                      icon={renderIcon(
-                        item.icon,
-                        item.labelKey,
-                        "w-4 h-4 shrink-0 flex items-center justify-center"
-                      )}
-                      children={item.rawLabel || t(item.labelKey)}
-                      onClick={() => isMobile && setSidebarOpen(false)}
-                      newTab={item.newTab}
-                      reloadDocument={item.reloadDocument}
-                    />
-                  ))}
-                </div>
-              )}
-            </div>
+            {sidebarContent}
           </aside>
+        )}
 
-        {/* Main Content Area */}
         <main
-          className="km-admin-panel-content bg-background flex-1 h-full overflow-y-auto transition-opacity duration-200"
-          style={{
-            display: isMobile && sidebarOpen ? "none" : "block",
-            opacity: contentOpacity,
-          }}
+          className="km-admin-panel-content bg-background flex-1 h-full overflow-y-auto"
+          inert={isMobile && sidebarOpen}
         >
-          <div className="max-w-7xl mx-auto w-full p-4 sm:p-6 lg:p-8 space-y-6">
+          <div className="max-w-7xl mx-auto w-full p-3 sm:p-5 lg:p-6 space-y-4">
             {!ishttps && (
-              <div className="rounded-xl border border-amber-500/20 bg-amber-500/10 text-amber-700 dark:text-amber-400 p-3.5 flex items-center gap-3 text-sm">
+              <div className="rounded-lg border border-amber-500/20 bg-amber-500/10 text-amber-700 dark:text-amber-400 p-3 flex items-center gap-3 text-sm">
                 <svg
                   xmlns="http://www.w3.org/2000/svg"
                   width="18"
@@ -354,6 +369,22 @@ const AdminPanelBar = ({ content }: AdminPanelBarProps) => {
         </main>
       </div>
     </div>
+    {isMobile && (
+      <DrawerContent
+        id="admin-panel-navigation-mobile"
+        aria-labelledby="admin-panel-navigation-title"
+        aria-hidden={!sidebarOpen}
+        inert={!sidebarOpen}
+        className="h-full rounded-none p-0"
+        style={{ height: "100%", width: "min(19rem, calc(100vw - 3rem))", maxWidth: "24rem" }}
+      >
+        <DrawerTitle id="admin-panel-navigation-title" className="sr-only">
+          {t("common.menu_sidebar", "Navigation")}
+        </DrawerTitle>
+        {sidebarContent}
+      </DrawerContent>
+    )}
+    </Drawer>
   );
 };
 
@@ -387,9 +418,9 @@ const SidebarItem = ({
         (targetPath !== "/admin" && location.pathname.startsWith(targetPath + "/")));
   const openInNewTab = newTab === true || (isExternalLink && newTab !== false);
 
-  const baseClasses = `group flex items-center gap-2.5 px-3 py-2 rounded-lg text-sm transition-all duration-150 ${
+  const baseClasses = `group flex items-center gap-2.5 px-2.5 py-1.5 rounded-md text-[13px] transition-colors duration-150 ${
     isActive
-      ? "bg-accent text-accent-foreground font-medium shadow-2xs"
+      ? "bg-accent text-accent-foreground font-medium"
       : "text-sidebar-foreground/80 hover:text-sidebar-foreground hover:bg-sidebar-accent/50"
   }`;
 

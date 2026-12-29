@@ -188,7 +188,7 @@ const InnerLayout = () => {
     return <div>Error: {onError?.message || onNodeError}</div>;
   }
   return (
-    <div className="space-y-4 km-page-admin-notification-offline max-w-7xl">
+    <div className="space-y-3 km-page-admin-notification-offline max-w-7xl">
       <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-2 pb-2 border-b border-border/40">
         <div>
           <div className="flex items-center gap-2">
@@ -245,7 +245,7 @@ const InnerLayout = () => {
               <span>{t("common.batch_edit", "批量编辑设置")}</span>
             </button>
           </Dialog.Trigger>
-          <Dialog.Content className="sm:max-w-md p-6 gap-5">
+          <Dialog.Content className="sm:max-w-md p-5 gap-4">
             <Dialog.Header className="space-y-1.5 text-left">
               <Dialog.Title className="flex items-center gap-2 text-base font-semibold leading-none tracking-tight text-foreground">
                 <Pencil size={15} className="text-muted-foreground shrink-0" />
@@ -402,7 +402,7 @@ const ActionButtons = ({
             <Pencil size={16} />
           </IconButton>
         </Dialog.Trigger>
-        <Dialog.Content className="sm:max-w-md p-6 gap-5">
+        <Dialog.Content className="sm:max-w-md p-5 gap-4">
           <Dialog.Header className="space-y-1.5 text-left">
             <Dialog.Title className="flex items-center gap-2 text-base font-semibold leading-none tracking-tight text-foreground">
               <Pencil size={15} className="text-muted-foreground shrink-0" />

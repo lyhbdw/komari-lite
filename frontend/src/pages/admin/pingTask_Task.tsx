@@ -150,7 +150,7 @@ export const TaskView = ({ pingTasks }: { pingTasks: PingTask[] }) => {
   };
 
   return (
-    <div className="rounded-xl border border-border/70 bg-card overflow-hidden shadow-2xs">
+    <div className="rounded-lg border border-border/60 bg-card overflow-hidden">
       <Table>
         <TableHeader>
           <TableRow className="bg-muted/40 border-b border-border/80 text-[11px] text-muted-foreground">
@@ -363,7 +363,7 @@ const Row = ({
                 <Pencil size={13} />
               </button>
             </Dialog.Trigger>
-            <Dialog.Content className="sm:max-w-md p-6 gap-5">
+            <Dialog.Content className="sm:max-w-md p-5 gap-4">
               <Dialog.Header className="space-y-1.5 text-left">
                 <Dialog.Title className="flex items-center gap-2 text-base font-semibold leading-none tracking-tight text-foreground">
                   <Pencil size={15} className="text-muted-foreground shrink-0" />
@@ -402,7 +402,7 @@ const Row = ({
                 <Trash2 size={13} />
               </button>
             </Dialog.Trigger>
-            <Dialog.Content className="sm:max-w-sm p-6 gap-5">
+            <Dialog.Content className="sm:max-w-sm p-5 gap-4">
               <Dialog.Header className="space-y-1.5 text-left">
                 <Dialog.Title className="flex items-center gap-2 text-base font-semibold leading-none tracking-tight text-destructive">
                   <Trash2 size={16} className="shrink-0" />

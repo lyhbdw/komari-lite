@@ -40,7 +40,7 @@ function BatchGroupDialog({
 
   return (
     <Dialog.Root open={open} onOpenChange={onOpenChange}>
-      <Dialog.Content className="sm:max-w-md p-6 gap-5">
+      <Dialog.Content className="sm:max-w-md p-5 gap-4">
         <Dialog.Header className="space-y-1.5 text-left">
           <Dialog.Title className="flex items-center gap-2 text-base font-semibold leading-none tracking-tight text-foreground">
             <Layers size={16} className="text-muted-foreground shrink-0" />
@@ -125,7 +125,7 @@ function BatchDeleteDialog({
 
   return (
     <Dialog.Root open={open} onOpenChange={onOpenChange}>
-      <Dialog.Content className="sm:max-w-md p-6 gap-5">
+      <Dialog.Content className="sm:max-w-md p-5 gap-4">
         <Dialog.Header className="space-y-1.5 text-left">
           <Dialog.Title className="text-destructive flex items-center gap-2 text-base font-semibold leading-none tracking-tight">
             <AlertTriangle size={17} className="shrink-0 text-destructive" />
@@ -158,10 +158,12 @@ function RenewDialog({
   node,
   open,
   onOpenChange,
+  onCloseAutoFocus,
 }: {
   node: NodeDetail;
   open: boolean;
   onOpenChange: (open: boolean) => void;
+  onCloseAutoFocus?: React.ComponentProps<typeof Dialog.Content>["onCloseAutoFocus"];
 }) {
   const { t } = useTranslation();
   const { refresh } = useNodeDetails();
@@ -209,7 +211,7 @@ function RenewDialog({
 
   return (
     <Dialog.Root open={open} onOpenChange={onOpenChange}>
-      <Dialog.Content className="sm:max-w-md p-6 gap-5">
+      <Dialog.Content className="sm:max-w-md p-5 gap-4" onCloseAutoFocus={onCloseAutoFocus}>
         <Dialog.Header className="space-y-1.5 text-left">
           <Dialog.Title className="flex items-center gap-2 text-base font-semibold leading-none tracking-tight text-foreground">
             <CalendarCheck size={16} className="text-emerald-600 dark:text-emerald-400 shrink-0" />
@@ -263,11 +265,13 @@ function DeleteButton({
   trigger,
   open: controlledOpen,
   onOpenChange,
+  onCloseAutoFocus,
 }: {
   node: NodeDetail;
   trigger?: React.ReactNode;
   open?: boolean;
   onOpenChange?: (open: boolean) => void;
+  onCloseAutoFocus?: React.ComponentProps<typeof Dialog.Content>["onCloseAutoFocus"];
 }) {
   const { t } = useTranslation();
   const { refresh } = useNodeDetails();
@@ -312,7 +316,7 @@ function DeleteButton({
           )}
         </Dialog.Trigger>
       )}
-      <Dialog.Content className="sm:max-w-md p-6 gap-5">
+      <Dialog.Content className="sm:max-w-md p-5 gap-4" onCloseAutoFocus={onCloseAutoFocus}>
         <Dialog.Header className="space-y-1.5 text-left">
           <Dialog.Title className="text-destructive flex items-center gap-2 text-base font-semibold leading-none tracking-tight">
             <AlertTriangle size={17} className="shrink-0 text-destructive" />
@@ -354,12 +358,14 @@ function GenerateCommandButton({
   open,
   onOpenChange,
   trigger,
+  onCloseAutoFocus,
 }: {
   settings: any;
   nodeToken: string;
   open?: boolean;
   onOpenChange?: (open: boolean) => void;
   trigger?: React.ReactNode;
+  onCloseAutoFocus?: React.ComponentProps<typeof Dialog.Content>["onCloseAutoFocus"];
 }) {
   const [installOptions, setInstallOptions] = React.useState<InstallOptions>({
     includeNics: "",
@@ -415,7 +421,7 @@ function GenerateCommandButton({
           )}
         </Dialog.Trigger>
       )}
-      <Dialog.Content className="sm:max-w-lg p-6 gap-5">
+      <Dialog.Content className="sm:max-w-lg p-5 gap-4" onCloseAutoFocus={onCloseAutoFocus}>
         <Dialog.Header className="space-y-1.5 text-left">
           <Dialog.Title className="flex items-center gap-2 text-base font-semibold leading-none tracking-tight text-foreground">
             <Download size={16} className="text-muted-foreground shrink-0" />

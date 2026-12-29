@@ -103,7 +103,7 @@ const GeneralNotification = () => {
     (trafficPercent > 0 ? 1 : 0);
 
   return (
-    <div className="space-y-4 max-w-4xl km-page-admin-notification-general">
+    <div className="space-y-3 max-w-4xl km-page-admin-notification-general">
       {/* 1. 统一精致页头 */}
       <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-2 pb-2 border-b border-border/40">
         <div>
@@ -122,7 +122,7 @@ const GeneralNotification = () => {
       </div>
 
       {/* 卡片 1: 节点生命周期与登录安全 */}
-      <div className="rounded-xl border border-border/70 bg-card p-4 sm:p-5 shadow-2xs space-y-4">
+      <div className="rounded-lg border border-border/60 bg-card p-3 sm:p-4 space-y-3">
         <div className="flex items-center justify-between pb-2 border-b border-border/40">
           <div className="flex items-center gap-2">
             <CalendarClock size={16} className="text-muted-foreground" />
@@ -218,7 +218,7 @@ const GeneralNotification = () => {
       </div>
 
       {/* 卡片 2: 服务器资源性能阈值告警（4格对齐网格） */}
-      <div className="rounded-xl border border-border/70 bg-card p-4 sm:p-5 shadow-2xs space-y-4">
+      <div className="rounded-lg border border-border/60 bg-card p-3 sm:p-4 space-y-3">
         <div className="flex items-center justify-between pb-2 border-b border-border/40">
           <div className="flex items-center gap-2">
             <Activity size={16} className="text-muted-foreground" />

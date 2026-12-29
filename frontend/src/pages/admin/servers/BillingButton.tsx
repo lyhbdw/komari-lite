@@ -39,11 +39,13 @@ function BillingButton({
   trigger,
   open: controlledOpen,
   onOpenChange,
+  onCloseAutoFocus,
 }: {
   node: NodeDetail;
   trigger?: React.ReactNode;
   open?: boolean;
   onOpenChange?: (open: boolean) => void;
+  onCloseAutoFocus?: React.ComponentProps<typeof Dialog.Content>["onCloseAutoFocus"];
 }) {
   const { t } = useTranslation();
   const { refresh } = useNodeDetails();
@@ -138,7 +140,7 @@ function BillingButton({
           )}
         </Dialog.Trigger>
       )}
-      <Dialog.Content className="sm:max-w-[460px] p-6 gap-5">
+      <Dialog.Content className="sm:max-w-[460px] p-5 gap-4" onCloseAutoFocus={onCloseAutoFocus}>
         <Dialog.Header className="space-y-1.5 text-left">
           <Dialog.Title className="flex items-center gap-2 text-base font-semibold leading-none tracking-tight text-foreground">
             <CircleDollarSign size={16} className="text-muted-foreground shrink-0" />

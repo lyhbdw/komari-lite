@@ -134,7 +134,7 @@ const NotificationSettings = () => {
   }
 
   return (
-    <div className="space-y-4 max-w-4xl km-page-admin-notification-channels">
+    <div className="space-y-3 max-w-4xl km-page-admin-notification-channels">
       {/* 1. 统一精致页头 */}
       <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-2 pb-2 border-b border-border/40">
         <div>
@@ -155,7 +155,7 @@ const NotificationSettings = () => {
       </div>
 
       {/* 2. 核心控制总卡片：全局开关 + 渠道选择 */}
-      <div className="rounded-xl border border-border/70 bg-card p-4 sm:p-5 shadow-2xs space-y-4">
+      <div className="rounded-lg border border-border/60 bg-card p-3 sm:p-4 space-y-3">
         {/* 全局开关 */}
         <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
           <div>
@@ -224,7 +224,7 @@ const NotificationSettings = () => {
       </div>
 
       {/* 3. 渠道字段配置卡片 */}
-      <div className="rounded-xl border border-border/70 bg-card p-4 sm:p-5 shadow-2xs space-y-4">
+      <div className="rounded-lg border border-border/60 bg-card p-3 sm:p-4 space-y-3">
         <div className="flex items-center justify-between pb-2 border-b border-border/40">
           <div>
             <h2 className="text-sm font-semibold text-foreground">

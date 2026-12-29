@@ -109,7 +109,7 @@ export default function Sessions() {
   }
 
   return (
-    <div className="space-y-4 km-page-admin-sessions max-w-7xl">
+    <div className="space-y-3 km-page-admin-sessions max-w-7xl">
       <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-2 pb-2 border-b border-border/40">
         <div>
           <div className="flex items-center gap-2">
@@ -133,7 +133,7 @@ export default function Sessions() {
               <span>{t("sessions.delete_all", "退出所有会话")}</span>
             </button>
           </Dialog.Trigger>
-          <Dialog.Content className="sm:max-w-sm p-6 gap-5">
+          <Dialog.Content className="sm:max-w-sm p-5 gap-4">
             <Dialog.Header className="space-y-1.5 text-left">
               <Dialog.Title className="text-base font-semibold leading-none tracking-tight text-destructive">
                 {t("sessions.delete_all", "退出所有会话")}
@@ -153,7 +153,7 @@ export default function Sessions() {
           </Dialog.Content>
         </Dialog.Root>
       </div>
-      <div className="km-sessions-table overflow-hidden rounded-lg border border-border bg-card shadow-2xs">
+      <div className="km-sessions-table overflow-hidden rounded-lg border border-border bg-card">
         <Table>
           <TableHeader>
             <TableRow className="bg-muted/40 border-b border-border/80 text-[11px]">
@@ -188,7 +188,7 @@ export default function Sessions() {
                           )}
                         </button>
                       </Dialog.Trigger>
-                      <Dialog.Content className="sm:max-w-lg p-6 gap-5">
+                      <Dialog.Content className="sm:max-w-lg p-5 gap-4">
                         <Dialog.Header className="space-y-1.5 text-left">
                           <Dialog.Title className="flex items-center gap-2 text-base font-semibold leading-none tracking-tight text-foreground">
                             <Info size={16} className="text-muted-foreground shrink-0" />
@@ -325,7 +325,7 @@ export default function Sessions() {
                           </Button>
                         </Dialog.Trigger>
                       )}
-                      <Dialog.Content className="sm:max-w-sm p-6 gap-5">
+                      <Dialog.Content className="sm:max-w-sm p-5 gap-4">
                         <Dialog.Header className="space-y-1.5 text-left">
                           <Dialog.Title className="text-base font-semibold leading-none tracking-tight text-destructive">
                             {t("common.confirm_delete", "确认删除会话")}

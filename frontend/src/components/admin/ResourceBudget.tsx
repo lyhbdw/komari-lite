@@ -9,7 +9,7 @@ interface Props {
   retentionError?: string;
   memoryError?: string;
 }
-const cardClass = "rounded-xl border border-border/70 bg-card p-4 sm:p-5 shadow-2xs space-y-3";
+const cardClass = "rounded-lg border border-border/60 bg-card p-3 sm:p-4 space-y-3";
 
 export function ResourceBudgetPanels({ retention, memory, retentionError, memoryError }: Props) {
   return <div className="space-y-4">
