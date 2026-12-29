@@ -68,7 +68,7 @@ export default function SiteSettings() {
   };
 
   return (
-    <div className="space-y-4 max-w-4xl km-page-admin-settings-site">
+    <div className="space-y-3 max-w-4xl km-page-admin-settings-site">
       {/* 统一精致页头 */}
       <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-2 pb-2 border-b border-border/40">
         <div>
@@ -87,7 +87,7 @@ export default function SiteSettings() {
       </div>
 
       {/* 卡片 1: 基本信息 */}
-      <div className="rounded-xl border border-border/70 bg-card p-4 sm:p-5 shadow-2xs space-y-4">
+      <div className="rounded-lg border border-border/60 bg-card p-3 sm:p-4 space-y-3">
         <div className="flex items-center justify-between pb-2 border-b border-border/40">
           <div className="flex items-center gap-2">
             <Globe size={16} className="text-muted-foreground" />
@@ -153,7 +153,7 @@ export default function SiteSettings() {
       </div>
 
       {/* 卡片 2: 安全设置 */}
-      <div className="rounded-xl border border-border/70 bg-card p-4 sm:p-5 shadow-2xs space-y-4">
+      <div className="rounded-lg border border-border/60 bg-card p-3 sm:p-4 space-y-3">
         <div className="flex items-center justify-between pb-2 border-b border-border/40">
           <div className="flex items-center gap-2">
             <Shield size={16} className="text-muted-foreground" />

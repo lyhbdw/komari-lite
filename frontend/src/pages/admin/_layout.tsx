@@ -24,7 +24,7 @@ const AdminLayout = () => {
   return (
     <>
       <Dialog.Root open={open}>
-        <Dialog.Content className="sm:max-w-2xl p-6 gap-5 km-admin-eula-dialog">
+        <Dialog.Content className="sm:max-w-2xl p-5 gap-4 km-admin-eula-dialog">
           <Dialog.Header className="space-y-1.5 text-left">
             <Dialog.Title className="text-base font-semibold leading-none tracking-tight text-foreground">
               {t("eula.title")}

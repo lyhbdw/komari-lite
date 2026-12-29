@@ -1,7 +1,6 @@
 import React from "react";
 import { useEffect, useState } from "react";
 import type { NodeDetail } from "@/contexts/node-details-context";
-import { CircleDollarSign, CalendarClock, ArrowUpDown } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { calculateTrafficAndSpeedFromStatusMap, formatBytes, formatBytesPerSecond } from "@/utils/unitHelper";
 import * as financeCore from "../../../../../theme/src/utils/financeCore";
@@ -69,8 +68,7 @@ const MetricsOverview = ({
   const remainingStats = React.useMemo(() => {
     if (!Array.isArray(nodes)) {
       const zeroFmt = financeCore.formatFinanceAmount(0, baseCurrency);
-      const zeroStr = `${zeroFmt.symbol}${zeroFmt.value}`;
-      return { total: zeroStr, base: zeroStr, premium: zeroStr, hasPremium: false };
+      return { total: `${zeroFmt.symbol}${zeroFmt.value}` };
     }
     const totalRemaining =
       financeCore.calculateTotalRemainingValueCNY(
@@ -78,36 +76,14 @@ const MetricsOverview = ({
         exchangeRates,
         excludeFreeNodes
       ) * targetExchangeRate;
-    const baseRemaining =
-      financeCore.calculateTotalBaseRemainingValueCNY(
-        nodes,
-        exchangeRates,
-        excludeFreeNodes
-      ) * targetExchangeRate;
-    const totalPremium =
-      financeCore.calculateTotalPremiumCNY(
-        nodes,
-        exchangeRates,
-        excludeFreeNodes
-      ) * targetExchangeRate;
     const fmtTotal = financeCore.formatFinanceAmount(totalRemaining, baseCurrency);
-    const fmtBase = financeCore.formatFinanceAmount(baseRemaining, baseCurrency);
-    const fmtPrem = financeCore.formatFinanceAmount(totalPremium, baseCurrency);
-    return {
-      total: `${fmtTotal.symbol}${fmtTotal.value}`,
-      base: `${fmtBase.symbol}${fmtBase.value}`,
-      premium: `${fmtPrem.symbol}${fmtPrem.value}`,
-      hasPremium: totalPremium > 0,
-    };
+    return { total: `${fmtTotal.symbol}${fmtTotal.value}` };
   }, [nodes, exchangeRates, excludeFreeNodes, baseCurrency, targetExchangeRate]);
 
   const monthlyCostStats = React.useMemo(() => {
     if (!Array.isArray(nodes)) {
       const zeroFmt = financeCore.formatFinanceAmount(0, baseCurrency);
-      return {
-        totalCNY: `${zeroFmt.symbol}${zeroFmt.value}/月`,
-        yearCNY: `年均 ${zeroFmt.symbol}${zeroFmt.value}`,
-      };
+      return { totalCNY: `${zeroFmt.symbol}${zeroFmt.value}/月` };
     }
     const totalAmount =
       financeCore.calculateTotalMonthlyAverageCostCNY(
@@ -116,11 +92,7 @@ const MetricsOverview = ({
         excludeFreeNodes
       ) * targetExchangeRate;
     const fmtTotal = financeCore.formatFinanceAmount(totalAmount, baseCurrency);
-    const fmtYear = financeCore.formatFinanceAmount(totalAmount * 12, baseCurrency);
-    return {
-      totalCNY: `${fmtTotal.symbol}${fmtTotal.value}/月`,
-      yearCNY: `年均 ${fmtYear.symbol}${fmtYear.value}`,
-    };
+    return { totalCNY: `${fmtTotal.symbol}${fmtTotal.value}/月` };
   }, [nodes, exchangeRates, excludeFreeNodes, baseCurrency, targetExchangeRate]);
 
   const nodeUuidsRef = React.useRef<string[]>([]);
@@ -187,111 +159,68 @@ const MetricsOverview = ({
   const isExpiringActive = selectedStatus === "expiring";
 
   return (
-    <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-      {/* 1. 资产与预算 */}
-      <div className="p-3.5 rounded-xl border border-border/70 bg-card shadow-2xs hover:border-foreground/25 transition-all flex flex-col justify-between h-[84px]">
-        <div className="flex items-center justify-between text-muted-foreground text-xs font-medium">
-          <span className="tracking-tight">{t("admin.overview.financial_overview", "资产与预算")}</span>
-          <div className="w-6 h-6 rounded-md bg-muted/60 text-muted-foreground flex items-center justify-center shrink-0">
-            <CircleDollarSign size={13} />
-          </div>
+    <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 sm:gap-3">
+      <section className="min-w-0 rounded-lg border border-border/60 bg-card px-2 py-2 sm:px-3 sm:py-2.5">
+        <div className="truncate text-xs font-medium text-muted-foreground">
+          {t("admin.overview.financial_overview", "资产与预算")}
         </div>
-        <div className="flex items-baseline justify-between mt-1">
-          <div className="flex items-baseline gap-1">
-            <span className="text-xl font-bold font-mono tracking-tight text-foreground">
-              {remainingStats.total}
-            </span>
-            <span className="text-[11px] text-muted-foreground">剩余</span>
-          </div>
-          <div className="px-2 py-0.5 rounded-md bg-muted/50 border border-border/40 text-[11px] font-mono text-muted-foreground flex items-center gap-1">
-            <span>支出</span>
-            <span className="text-foreground/90 font-medium">{monthlyCostStats.totalCNY}</span>
-          </div>
+        <div className="mt-1 truncate text-sm font-semibold tracking-tight text-foreground sm:text-lg">
+          {remainingStats.total}
         </div>
-      </div>
+        <div className="mt-0.5 truncate text-[11px] text-muted-foreground">
+          支出 {monthlyCostStats.totalCNY}
+        </div>
+      </section>
 
-      {/* 2. 流量与速率 */}
-      <div className="p-3.5 rounded-xl border border-border/70 bg-card shadow-2xs hover:border-foreground/25 transition-all flex flex-col justify-between h-[84px]">
-        <div className="flex items-center justify-between text-muted-foreground text-xs font-medium">
-          <span className="tracking-tight">{t("admin.overview.traffic_total", "累计流量与速率")}</span>
-          <div className="w-6 h-6 rounded-md bg-muted/60 text-muted-foreground flex items-center justify-center shrink-0">
-            <ArrowUpDown size={13} />
-          </div>
-        </div>
-        <div className="flex items-baseline justify-between mt-1">
-          <div className="flex items-baseline gap-1">
-            <span className="text-xl font-bold font-mono tracking-tight text-foreground">
-              {trafficStats.isLoading && trafficStats.totalBytes === 0
-                ? "..."
-                : formatBytes(trafficStats.totalBytes)}
-            </span>
-            <span className="text-[11px] text-muted-foreground">累计</span>
-          </div>
-          <div
-            className="px-2 py-0.5 rounded-md bg-muted/50 border border-border/40 text-[11px] font-mono text-muted-foreground flex items-center gap-1.5 cursor-help"
-            title={`累计上行: ${formatBytes(trafficStats.totalUp)} · 累计下行: ${formatBytes(trafficStats.totalDown)}`}
-          >
-            <span className="flex items-center gap-0.5">
-              <span className="opacity-60">↑</span>
-              <span className="text-foreground/90 font-medium">
-                {trafficStats.isLoading ? "..." : formatBytesPerSecond(trafficStats.speedUp)}
-              </span>
-            </span>
-            <span className="opacity-40">·</span>
-            <span className="flex items-center gap-0.5">
-              <span className="opacity-60">↓</span>
-              <span className="text-foreground/90 font-medium">
-                {trafficStats.isLoading ? "..." : formatBytesPerSecond(trafficStats.speedDown)}
-              </span>
-            </span>
-          </div>
-        </div>
-      </div>
-
-      {/* 3. 待续费机器 */}
-      <div
+      <button
+        type="button"
+        aria-pressed={isExpiringActive}
         onClick={() => setSelectedStatus(isExpiringActive ? "all" : "expiring")}
-        className={`p-3.5 rounded-xl border bg-card shadow-2xs cursor-pointer transition-all duration-150 group select-none flex flex-col justify-between h-[84px] ${
+        className={`min-w-0 order-2 rounded-lg border px-2 py-2 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:order-none sm:px-3 sm:py-2.5 ${
           isExpiringActive
-            ? "border-amber-500/80 ring-2 ring-amber-500/20 bg-amber-500/5 dark:bg-amber-500/10"
-            : "border-border/70 hover:border-amber-500/50 hover:shadow-xs"
+            ? "border-amber-500/60 bg-amber-500/5 dark:bg-amber-500/10"
+            : "border-border/60 bg-card hover:border-amber-500/40"
         }`}
         title={isExpiringActive ? "点击恢复展示全部节点" : "点击在下方列表筛选这批临期节点"}
       >
-        <div className="flex items-center justify-between text-muted-foreground text-xs font-medium">
-          <span className="tracking-tight group-hover:text-amber-600 dark:group-hover:text-amber-400 transition-colors">
-            {t("admin.overview.expiring_soon", "待续费机器")}
+        <span className="block truncate text-xs font-medium text-muted-foreground">
+          {t("admin.overview.expiring_soon", "待续费机器")}
+        </span>
+        <span className="mt-1 block truncate text-sm font-semibold tracking-tight text-foreground sm:text-lg">
+          {expiringCount} 台
+        </span>
+        <span className={`mt-0.5 block truncate text-[11px] ${
+          expiringCount > 0 ? "text-amber-700 dark:text-amber-300" : "text-muted-foreground"
+        }`}>
+          {expiringCount > 0
+            ? isExpiringActive ? "已筛选" : "需要续费"
+            : "全部正常"}
+        </span>
+      </button>
+
+      <section className="min-w-0 order-3 col-span-2 rounded-lg border border-border/60 bg-card px-2 py-2 sm:order-none sm:col-span-1 sm:px-3 sm:py-2.5">
+        <div className="truncate text-xs font-medium text-muted-foreground">
+          {t("admin.overview.traffic_total", "累计流量与速率")}
+        </div>
+        <div className="mt-1 truncate text-sm font-semibold tracking-tight text-foreground sm:text-lg">
+          {trafficStats.isLoading && trafficStats.totalBytes === 0
+            ? "..."
+            : formatBytes(trafficStats.totalBytes)}
+        </div>
+        <div
+          className="mt-0.5 grid grid-cols-2 gap-1 overflow-hidden text-[11px] text-muted-foreground"
+          title={`累计上行: ${formatBytes(trafficStats.totalUp)} · 累计下行: ${formatBytes(trafficStats.totalDown)}`}
+        >
+          <span className="flex min-w-0 items-center gap-1">
+            <span className="shrink-0">{t("admin.overview.upload", "上行")}</span>
+            <span className="truncate font-mono">{trafficStats.isLoading ? "..." : formatBytesPerSecond(trafficStats.speedUp)}</span>
           </span>
-          <div
-            className={`w-6 h-6 rounded-md flex items-center justify-center shrink-0 transition-colors ${
-              isExpiringActive
-                ? "bg-amber-500/20 text-amber-600 dark:text-amber-400"
-                : "bg-muted/60 text-muted-foreground group-hover:bg-amber-500/10 group-hover:text-amber-600 dark:group-hover:text-amber-400"
-            }`}
-          >
-            <CalendarClock size={13} />
-          </div>
+          <span className="flex min-w-0 items-center gap-1">
+            <span className="shrink-0">{t("admin.overview.download", "下行")}</span>
+            <span className="truncate font-mono">{trafficStats.isLoading ? "..." : formatBytesPerSecond(trafficStats.speedDown)}</span>
+          </span>
         </div>
-        <div className="flex items-baseline justify-between mt-1">
-          <div className="flex items-baseline gap-1">
-            <span className="text-xl font-bold font-mono tracking-tight text-foreground">
-              {expiringCount} 台
-            </span>
-            <span className="text-[11px] text-muted-foreground">临期</span>
-          </div>
-          {expiringCount > 0 ? (
-            <div className="px-2 py-0.5 rounded-md bg-amber-500/15 text-amber-700 dark:text-amber-300 border border-amber-500/30 text-[11px] font-medium flex items-center gap-1">
-              <span className="w-1.5 h-1.5 rounded-full bg-amber-500 inline-block animate-pulse" />
-              <span>{isExpiringActive ? "已筛选" : "需要续费"}</span>
-            </div>
-          ) : (
-            <div className="px-2 py-0.5 rounded-md bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20 text-[11px] font-medium flex items-center gap-1">
-              <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 inline-block" />
-              <span>全部正常</span>
-            </div>
-          )}
-        </div>
-      </div>
+      </section>
     </div>
   );
 };

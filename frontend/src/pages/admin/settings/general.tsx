@@ -62,7 +62,7 @@ export default function GeneralSettings() {
   };
 
   return (
-    <div className="space-y-4 max-w-4xl km-page-admin-settings-general">
+    <div className="space-y-3 max-w-4xl km-page-admin-settings-general">
       {/* 1. 统一精致页头 */}
       <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-2 pb-2 border-b border-border/40">
         <div>
@@ -83,7 +83,7 @@ export default function GeneralSettings() {
       <ResourceBudget />
 
       {/* 核心卡片: GeoIP 服务配置 */}
-      <div className="rounded-xl border border-border/70 bg-card p-4 sm:p-5 shadow-2xs space-y-4">
+      <div className="rounded-lg border border-border/60 bg-card p-3 sm:p-4 space-y-3">
         {/* 开关行 */}
         <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
           <div>

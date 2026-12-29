@@ -128,17 +128,13 @@ const LogPage = () => {
   const endItem = Math.min(page * limit, total);
 
   return (
-    <div className="space-y-4 km-page-admin-log max-w-7xl">
-      {/* 1. 统一精致页头 */}
-      <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-2 pb-2 border-b border-border/40">
+    <div className="space-y-3 km-page-admin-log max-w-7xl">
+      <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-2">
         <div>
           <div className="flex items-center gap-2">
-            <h1 className="text-lg sm:text-xl font-bold tracking-tight text-foreground">
+            <h1 className="text-lg sm:text-xl font-semibold tracking-tight text-foreground">
               {t("logs.title", "审计日志")}
             </h1>
-            <span className="px-2 py-0.2 text-[11px] font-mono font-medium rounded-full bg-muted text-muted-foreground border border-border">
-              共 {total} 条
-            </span>
           </div>
           <p className="text-xs text-muted-foreground mt-0.5">
             {t("logs.description", "记录系统运行、认证鉴权与节点变动历史。")}
@@ -192,7 +188,7 @@ const LogPage = () => {
       </div>
 
       {/* 2. 现代日志数据表格 */}
-      <div className="rounded-xl border border-border/70 bg-card overflow-hidden shadow-2xs">
+      <div className="rounded-lg border border-border/60 bg-card overflow-hidden">
         <Table>
           <TableHeader>
             <TableRow className="bg-muted/40 border-b border-border/80 text-[11px] text-muted-foreground">
@@ -294,7 +290,7 @@ const LogPage = () => {
 
       {/* 4. 日志详情弹窗 */}
       <Dialog.Root open={!!activeLog} onOpenChange={(open) => !open && setActiveLog(null)}>
-        <Dialog.Content className="sm:max-w-xl p-6 gap-5">
+        <Dialog.Content className="sm:max-w-xl p-5 gap-4">
           <Dialog.Header className="space-y-1.5 text-left">
             <Dialog.Title className="flex items-center gap-2 text-base font-semibold leading-none tracking-tight text-foreground">
               <FileText size={16} className="text-muted-foreground shrink-0" />

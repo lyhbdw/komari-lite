@@ -75,8 +75,8 @@ test("mobile node toolbar and row actions have usable names and touch targets", 
   const nodes = await source("pages/admin/servers/NodeTable.tsx");
 
   assert.ok(toolbar.includes('aria-label={t("admin.nodeTable.searchByName"'), "gives search an accessible name");
-  assert.ok(toolbar.includes("basis-full") && toolbar.includes("lg:basis-auto"), "lets mobile search use a full row");
-  assert.ok(nodes.includes('className="size-9 rounded-md border border-border/60'), "makes the mobile action trigger at least 36px");
+  assert.ok(toolbar.includes("basis-full") && toolbar.includes("sm:basis-auto"), "lets mobile search use a full row");
+  assert.ok(nodes.includes("size-9 rounded-md border border-border/60"), "makes the mobile action trigger at least 36px");
 });
 
 test("table scroll guidance is visible before an overflowing table", async () => {

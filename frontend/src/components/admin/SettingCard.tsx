@@ -38,7 +38,7 @@ function SettingCard({
       className={
         bordless
           ? "km-setting-card border-0 bg-transparent p-0 flex flex-wrap justify-between items-center " + flexDir + " " + className
-          : "km-setting-card rounded-xl border border-border/60 bg-card p-4 sm:p-5 shadow-2xs hover:border-border/80 transition-all duration-150 flex flex-wrap justify-between items-center " + flexDir + " " + className
+          : "km-setting-card rounded-lg border border-border/60 bg-card p-3 sm:p-4 transition-colors flex flex-wrap justify-between items-center " + flexDir + " " + className
       }
     >
       <div

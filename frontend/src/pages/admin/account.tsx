@@ -245,7 +245,7 @@ const InnerLayout = () => {
       </div>
 
       {/* 2. 账号与两步验证卡片 */}
-      <div className="rounded-xl border border-border/70 bg-card p-4 sm:p-5 shadow-2xs space-y-4">
+      <div className="rounded-lg border border-border/60 bg-card p-3 sm:p-4 space-y-3">
         <div className="flex items-center gap-2 pb-2 border-b border-border/40">
           <User size={16} className="text-muted-foreground" />
           <h2 className="text-sm font-semibold text-foreground">账户与两步验证</h2>
@@ -344,7 +344,7 @@ const InnerLayout = () => {
       </div>
 
       {/* 3. 修改密码卡片 */}
-      <div className="rounded-xl border border-border/70 bg-card p-4 sm:p-5 shadow-2xs space-y-4">
+      <div className="rounded-lg border border-border/60 bg-card p-3 sm:p-4 space-y-3">
         <div className="flex items-center justify-between pb-2 border-b border-border/40">
           <div className="flex items-center gap-2">
             <KeyRound size={16} className="text-muted-foreground" />
@@ -441,7 +441,7 @@ const InnerLayout = () => {
 
       {/* 4. 启用 2FA 弹窗 */}
       <Dialog.Root open={isEnable2FaOpen} onOpenChange={setIsEnable2FaOpen}>
-        <Dialog.Content className="sm:max-w-sm p-6 gap-5">
+        <Dialog.Content className="sm:max-w-sm p-5 gap-4">
           <Dialog.Header className="space-y-1.5 text-left">
             <Dialog.Title className="flex items-center gap-2 text-base font-semibold leading-none tracking-tight text-foreground">
               <QrCode size={16} className="text-muted-foreground shrink-0" />
@@ -503,7 +503,7 @@ const InnerLayout = () => {
 
       {/* 5. 停用 2FA 确认弹窗 */}
       <Dialog.Root open={isDisable2FaOpen} onOpenChange={setIsDisable2FaOpen}>
-        <Dialog.Content className="sm:max-w-sm p-6 gap-5">
+        <Dialog.Content className="sm:max-w-sm p-5 gap-4">
           <Dialog.Header className="space-y-1.5 text-left">
             <Dialog.Title className="flex items-center gap-2 text-base font-semibold leading-none tracking-tight text-destructive">
               <Shield size={16} className="shrink-0" />
