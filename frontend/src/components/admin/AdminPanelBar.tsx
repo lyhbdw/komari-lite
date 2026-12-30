@@ -163,7 +163,7 @@ const AdminPanelBar = ({ content }: AdminPanelBarProps) => {
       aria-controls={navigationId}
       className="size-10 sm:size-8 text-muted-foreground hover:text-foreground transition-colors cursor-pointer"
     >
-      {isMobile ? <Menu size={16} /> : sidebarOpen ? <X size={16} /> : <Menu size={16} />}
+      <Menu size={16} />
     </Button>
   );
 

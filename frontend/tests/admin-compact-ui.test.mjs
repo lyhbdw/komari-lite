@@ -10,6 +10,9 @@ test("mobile admin navigation is an accessible drawer that is inert while closed
   const drawer = await source("components/ui/drawer.tsx");
 
   assert.ok(panel.includes('aria-expanded={sidebarOpen}'), "menu button announces whether navigation is open");
+  const navigationToggle = panel.split("const navigationToggleButton = (")[1]?.split("const sidebarContent = (")[0] ?? "";
+  assert.ok(navigationToggle.includes("<Menu size={16} />"), "the same menu glyph remains when navigation is open and closed");
+  assert.doesNotMatch(navigationToggle, /<X\s+size=\{16\}/, "desktop toggle does not look like a separate close-UI control");
   assert.ok(panel.includes('const navigationId = isMobile ? "admin-panel-navigation-mobile" : "admin-panel-navigation-desktop";'), "navigation id follows the active surface");
   assert.ok(panel.includes("aria-controls={navigationId}"), "menu button points to the active navigation region");
   assert.ok(panel.includes('id="admin-panel-navigation-desktop"'), "desktop navigation has a stable controlled id");
