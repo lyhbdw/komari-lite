@@ -52,8 +52,36 @@ var (
 	ipv6Regex = regexp.MustCompile(`(([0-9A-Fa-f]{1,4}:){7})([0-9A-Fa-f]{1,4})|(([0-9A-Fa-f]{1,4}:){1,6}:)(([0-9A-Fa-f]{1,4}:){0,4})([0-9A-Fa-f]{0,4})`)
 )
 
-func GetIPv4Address() (string, error) {
+func probePublicIP(client *http.Client, webAPIs []string, ipRegex *regexp.Regexp, successLog string) string {
+	for _, api := range webAPIs {
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		req, err := http.NewRequestWithContext(ctx, "GET", api, nil)
+		if err != nil {
+			cancel()
+			continue
+		}
+		req.Header.Set("User-Agent", userAgent)
+		resp, err := client.Do(req)
+		if err != nil {
+			cancel()
+			continue
+		}
+		body, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+		_ = resp.Body.Close() // 获取后立即关闭防止堵塞
+		cancel()
+		if err != nil {
+			continue
+		}
+		ip := ipRegex.FindString(string(body))
+		if ip != "" {
+			log.Printf(successLog, ip)
+			return ip
+		}
+	}
+	return ""
+}
 
+func GetIPv4Address() (string, error) {
 	webAPIs := []string{
 		"https://www.visa.cn/cdn-cgi/trace",
 		"https://www.qualcomm.cn/cdn-cgi/trace",
@@ -64,38 +92,14 @@ func GetIPv4Address() (string, error) {
 		"https://api.ipify.org?format=json",
 	}
 
-	for _, api := range webAPIs {
-		// get ipv4
-		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-		req, err := http.NewRequestWithContext(ctx, "GET", api, nil)
-		if err != nil {
-			cancel()
-			continue
-		}
-		req.Header.Set("User-Agent", userAgent)
-		resp, err := ipv4HTTPClient.Do(req)
-		if err != nil {
-			cancel()
-			continue
-		}
-		body, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
-		_ = resp.Body.Close() // 获取后立即关闭防止堵塞
-		cancel()
-		if err != nil {
-			continue
-		}
-		ipv4 := ipv4Regex.FindString(string(body))
-		if ipv4 != "" {
-			log.Printf("Get IPV4 Success: %s", ipv4)
-			return ipv4, nil
-		}
+	if ipv4 := probePublicIP(ipv4HTTPClient, webAPIs, ipv4Regex, "Get IPV4 Success: %s"); ipv4 != "" {
+		return ipv4, nil
 	}
 	log.Println("Get IPV4 failed: all providers exhausted")
 	return "", nil
 }
 
 func GetIPv6Address() (string, error) {
-
 	webAPIs := []string{
 		"https://v6.ip.zxinc.org/info.php?type=json",
 		"https://api6.ipify.org?format=json",
@@ -103,33 +107,8 @@ func GetIPv6Address() (string, error) {
 		"http://api-ipv6.ip.sb/geoip",
 	}
 
-	for _, api := range webAPIs {
-		// get ipv6
-		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-		req, err := http.NewRequestWithContext(ctx, "GET", api, nil)
-		if err != nil {
-			cancel()
-			continue
-		}
-		req.Header.Set("User-Agent", userAgent)
-		resp, err := ipv6HTTPClient.Do(req)
-		if err != nil {
-			cancel()
-			continue
-		}
-		body, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
-		_ = resp.Body.Close() // 获取后立即关闭防止堵塞
-		cancel()
-		if err != nil {
-			continue
-		}
-
-		// 使用正则表达式从响应体中提取IPv6地址
-		ipv6 := ipv6Regex.FindString(string(body))
-		if ipv6 != "" {
-			log.Printf("Get IPV6 Success:  %s", ipv6)
-			return ipv6, nil
-		}
+	if ipv6 := probePublicIP(ipv6HTTPClient, webAPIs, ipv6Regex, "Get IPV6 Success:  %s"); ipv6 != "" {
+		return ipv6, nil
 	}
 	log.Println("Get IPV6 failed: all providers exhausted")
 	return "", nil

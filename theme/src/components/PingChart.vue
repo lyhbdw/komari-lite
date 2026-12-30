@@ -560,6 +560,15 @@ const selectedTasks = computed(() => {
   return tasks.value.filter(t => selectedTaskIds.value.includes(t.id))
 })
 
+function findLossMarkerIndex(chartTimes: readonly number[], lossTs: number, toleranceMs: number): number {
+  for (let i = 0; i < chartTimes.length; i++) {
+    const chartTs = chartTimes[i]
+    if (chartTs !== undefined && Math.abs(chartTs - lossTs) <= toleranceMs)
+      return i
+  }
+  return -1
+}
+
 const packetLossMarkers = computed(() => {
   const data = mergedData.value
   const markers = new Map<number, number[]>()
@@ -581,19 +590,7 @@ const packetLossMarkers = computed(() => {
         break
 
       const lossTs = dayjs(record.time).valueOf()
-      let matchedIndex = -1
-
-      for (let i = 0; i < chartTimes.length; i++) {
-        const chartTs = chartTimes[i]
-        if (chartTs === undefined)
-          continue
-
-        if (Math.abs(chartTs - lossTs) <= toleranceMs) {
-          matchedIndex = i
-          break
-        }
-      }
-
+      const matchedIndex = findLossMarkerIndex(chartTimes, lossTs, toleranceMs)
       if (matchedIndex >= 0) {
         points.add(matchedIndex)
       }
@@ -606,19 +603,7 @@ const packetLossMarkers = computed(() => {
         break
 
       const lossTs = dayjs(record.time).valueOf()
-      let matchedIndex = -1
-
-      for (let i = 0; i < chartTimes.length; i++) {
-        const chartTs = chartTimes[i]
-        if (chartTs === undefined)
-          continue
-
-        if (Math.abs(chartTs - lossTs) <= toleranceMs) {
-          matchedIndex = i
-          break
-        }
-      }
-
+      const matchedIndex = findLossMarkerIndex(chartTimes, lossTs, toleranceMs)
       if (matchedIndex >= 0) {
         points.add(matchedIndex)
       }

@@ -366,6 +366,23 @@ const baseYAxisConfig = computed(() => ({
   },
 }))
 
+// 分开生成标题和色点，保留各图表的求值顺序。
+function buildTooltipColorDot(color: string): string {
+  return `<span style="display:inline-block;width:8px;height:8px;border-radius:50%;background:${color};margin-right:8px;flex-shrink:0"></span>`
+}
+
+function buildTooltipRow(colorDot: string, label: string, value: string | number): string {
+  return `<div style="display:flex;align-items:center">${colorDot}<span>${label}</span><span style="margin-left:auto;font-weight:600;margin-left:16px">${value}</span></div>`
+}
+
+function buildTooltipTitle(timeStr: string): string {
+  return `<div style="font-weight:600;margin-bottom:6px;color:${chartThemeColors.value.textSecondary}">${timeStr}</div>`
+}
+
+function buildTooltipHtml(title: string, rows: string): string {
+  return `${title}<div style="display:flex;flex-direction:column;gap:4px">${rows}</div>`
+}
+
 // ==================== 图表配置 ====================
 
 // CPU 图表
@@ -387,20 +404,18 @@ const cpuChartOption = computed(() => ({
         return ''
 
       const timeStr = formatTimeForTooltip(record.time, selectedHours.value || 1)
-      let html = `<div style="font-weight:600;margin-bottom:6px;color:${chartThemeColors.value.textSecondary}">${timeStr}</div>`
-      html += '<div style="display:flex;flex-direction:column;gap:4px">'
-
+      const title = buildTooltipTitle(timeStr)
+      let rows = ''
       for (const item of p) {
-        const colorDot = `<span style="display:inline-block;width:8px;height:8px;border-radius:50%;background:${item.color};margin-right:8px;flex-shrink:0"></span>`
+        const colorDot = buildTooltipColorDot(item.color)
         if (item.seriesName === 'CPU') {
-          html += `<div style="display:flex;align-items:center">${colorDot}<span>CPU</span><span style="margin-left:auto;font-weight:600;margin-left:16px">${item.value?.toFixed(1) ?? '-'}%</span></div>`
+          rows += buildTooltipRow(colorDot, 'CPU', `${item.value?.toFixed(1) ?? '-'}%`)
         }
         else if (item.seriesName === '负载') {
-          html += `<div style="display:flex;align-items:center">${colorDot}<span>系统负载</span><span style="margin-left:auto;font-weight:600;margin-left:16px">${item.value?.toFixed(2) ?? '-'}</span></div>`
+          rows += buildTooltipRow(colorDot, '系统负载', item.value?.toFixed(2) ?? '-')
         }
       }
-      html += '</div>'
-      return html
+      return buildTooltipHtml(title, rows)
     },
   },
   legend: {
@@ -491,20 +506,18 @@ const memoryChartOption = computed(() => ({
       const swapPercent = swapTotal > 0 ? ((swapUsed / swapTotal) * 100).toFixed(1) : '0'
 
       const timeStr = formatTimeForTooltip(record.time, selectedHours.value || 1)
-      let html = `<div style="font-weight:600;margin-bottom:6px;color:${chartThemeColors.value.textSecondary}">${timeStr}</div>`
-      html += '<div style="display:flex;flex-direction:column;gap:4px">'
-
+      const title = buildTooltipTitle(timeStr)
+      let rows = ''
       for (const item of p) {
-        const colorDot = `<span style="display:inline-block;width:8px;height:8px;border-radius:50%;background:${item.color};margin-right:8px;flex-shrink:0"></span>`
+        const colorDot = buildTooltipColorDot(item.color)
         if (item.seriesName === 'RAM') {
-          html += `<div style="display:flex;align-items:center">${colorDot}<span>RAM</span><span style="margin-left:auto;font-weight:600;margin-left:16px">${formatBytes(ramUsed)} (${ramPercent}%)</span></div>`
+          rows += buildTooltipRow(colorDot, 'RAM', `${formatBytes(ramUsed)} (${ramPercent}%)`)
         }
         else if (item.seriesName === 'Swap') {
-          html += `<div style="display:flex;align-items:center">${colorDot}<span>Swap</span><span style="margin-left:auto;font-weight:600;margin-left:16px">${formatBytes(swapUsed)} (${swapPercent}%)</span></div>`
+          rows += buildTooltipRow(colorDot, 'Swap', `${formatBytes(swapUsed)} (${swapPercent}%)`)
         }
       }
-      html += '</div>'
-      return html
+      return buildTooltipHtml(title, rows)
     },
   },
   legend: {
@@ -582,13 +595,9 @@ const diskChartOption = computed(() => ({
       const diskPercent = diskTotal > 0 ? ((diskUsed / diskTotal) * 100).toFixed(1) : '0'
 
       const timeStr = formatTimeForTooltip(record.time, selectedHours.value || 1)
-      const colorDot = `<span style="display:inline-block;width:8px;height:8px;border-radius:50%;background:${firstParam.color};margin-right:8px;flex-shrink:0"></span>`
-
-      let html = `<div style="font-weight:600;margin-bottom:6px;color:${chartThemeColors.value.textSecondary}">${timeStr}</div>`
-      html += '<div style="display:flex;flex-direction:column;gap:4px">'
-      html += `<div style="display:flex;align-items:center">${colorDot}<span>磁盘已用</span><span style="margin-left:auto;font-weight:600;margin-left:16px">${formatBytes(diskUsed)} (${diskPercent}%)</span></div>`
-      html += '</div>'
-      return html
+      const colorDot = buildTooltipColorDot(firstParam.color)
+      const title = buildTooltipTitle(timeStr)
+      return buildTooltipHtml(title, buildTooltipRow(colorDot, '磁盘已用', `${formatBytes(diskUsed)} (${diskPercent}%)`))
     },
   },
   legend: {
@@ -653,16 +662,14 @@ const networkChartOption = computed(() => ({
         return ''
 
       const timeStr = formatTimeForTooltip(record.time, selectedHours.value || 1)
-      let html = `<div style="font-weight:600;margin-bottom:6px;color:${chartThemeColors.value.textSecondary}">${timeStr}</div>`
-      html += '<div style="display:flex;flex-direction:column;gap:4px">'
-
+      const title = buildTooltipTitle(timeStr)
+      let rows = ''
       for (const item of p) {
-        const colorDot = `<span style="display:inline-block;width:8px;height:8px;border-radius:50%;background:${item.color};margin-right:8px;flex-shrink:0"></span>`
+        const colorDot = buildTooltipColorDot(item.color)
         const label = item.seriesName === '下载' ? '↓ 下载' : '↑ 上传'
-        html += `<div style="display:flex;align-items:center">${colorDot}<span>${label}</span><span style="margin-left:auto;font-weight:600;margin-left:16px">${formatBytes(item.value)}/s</span></div>`
+        rows += buildTooltipRow(colorDot, label, `${formatBytes(item.value)}/s`)
       }
-      html += '</div>'
-      return html
+      return buildTooltipHtml(title, rows)
     },
   },
   legend: {
@@ -723,16 +730,14 @@ const connectionsChartOption = computed(() => ({
         return ''
 
       const timeStr = formatTimeForTooltip(record.time, selectedHours.value || 1)
-      let html = `<div style="font-weight:600;margin-bottom:6px;color:${chartThemeColors.value.textSecondary}">${timeStr}</div>`
-      html += '<div style="display:flex;flex-direction:column;gap:4px">'
-
+      const title = buildTooltipTitle(timeStr)
+      let rows = ''
       for (const item of p) {
-        const colorDot = `<span style="display:inline-block;width:8px;height:8px;border-radius:50%;background:${item.color};margin-right:8px;flex-shrink:0"></span>`
+        const colorDot = buildTooltipColorDot(item.color)
         const displayValue = item.value != null ? Math.round(item.value) : '-'
-        html += `<div style="display:flex;align-items:center">${colorDot}<span>${item.seriesName}</span><span style="margin-left:auto;font-weight:600;margin-left:16px">${displayValue}</span></div>`
+        rows += buildTooltipRow(colorDot, item.seriesName, displayValue)
       }
-      html += '</div>'
-      return html
+      return buildTooltipHtml(title, rows)
     },
   },
   legend: {
@@ -794,14 +799,10 @@ const processChartOption = computed(() => ({
         return ''
 
       const timeStr = formatTimeForTooltip(record.time, selectedHours.value || 1)
-      const colorDot = `<span style="display:inline-block;width:8px;height:8px;border-radius:50%;background:${firstParam.color};margin-right:8px;flex-shrink:0"></span>`
+      const colorDot = buildTooltipColorDot(firstParam.color)
       const displayValue = firstParam.value != null ? Math.round(firstParam.value) : '-'
-
-      let html = `<div style="font-weight:600;margin-bottom:6px;color:${chartThemeColors.value.textSecondary}">${timeStr}</div>`
-      html += '<div style="display:flex;flex-direction:column;gap:4px">'
-      html += `<div style="display:flex;align-items:center">${colorDot}<span>进程数</span><span style="margin-left:auto;font-weight:600;margin-left:16px">${displayValue}</span></div>`
-      html += '</div>'
-      return html
+      const title = buildTooltipTitle(timeStr)
+      return buildTooltipHtml(title, buildTooltipRow(colorDot, '进程数', displayValue))
     },
   },
   legend: {
