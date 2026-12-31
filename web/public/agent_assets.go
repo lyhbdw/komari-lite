@@ -14,7 +14,7 @@ import (
 )
 
 const (
-	AgentAssetVersion = "v1.1.12"
+	AgentAssetVersion = "v1.1.13"
 	agentAssetDirEnv  = "KOMARI_AGENT_ASSET_DIR"
 	defaultAssetDir   = "/app/agent-assets"
 )
