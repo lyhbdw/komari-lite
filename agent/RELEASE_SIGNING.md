@@ -55,7 +55,7 @@ repository, never in CI logs. If it leaks, an attacker can sign arbitrary
 `build_all.sh` signs automatically when you point it at the key:
 
 ```sh
-KOMARI_RELEASE_KEY=/secure/offline/release-key.pem ./build_all.sh 1.1.8
+KOMARI_RELEASE_KEY=/secure/offline/release-key.pem ./build_all.sh 1.1.13
 ```
 
 It signs **after** UPX, because compression changes the binary and the manifest
@@ -73,7 +73,7 @@ GOMAXPROCS=2 go run -p 1 ./cmd/release-sign \
   -private-key /secure/offline/release-key.pem \
   -input komari-agent-linux-amd64 \
   -out komari-agent-linux-amd64.bin.sig.json \
-  -version 1.1.12 -asset komari-agent-linux-amd64 -key-id "komari-operator-2026-12"
+  -version 1.1.13 -asset komari-agent-linux-amd64 -key-id "komari-operator-2026-12"
 ```
 
 Output must not already exist; the tool cannot overwrite its key or input, and
